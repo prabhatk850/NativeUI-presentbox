@@ -27,6 +27,7 @@ const preview: Preview = {
               <Stack.Screen name="Profile">{() => <Text>profile page</Text>}</Stack.Screen>
               <Stack.Screen name="ProductDetail">{() => <Text>product page</Text>}</Stack.Screen>
               <Stack.Screen name="Orders">{() => <Text>orders page</Text>}</Stack.Screen>
+              <Stack.Screen name="OrderDetail">{() => <Text>order page</Text>}</Stack.Screen>
               <Stack.Screen name="PaymentMethods">{() => <Text>payment methods page</Text>}</Stack.Screen>
               <Stack.Screen name="Help">{() => <Text>help page</Text>}</Stack.Screen>
               <Stack.Screen name="Occasions">{() => <Text>occasions page</Text>}</Stack.Screen>

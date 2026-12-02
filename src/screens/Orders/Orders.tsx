@@ -4,7 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import Button from '../../components/atoms/Button/Button';
 import Auth from '../Auth/Auth';
-import { Package, RefreshCcw } from '../../theme/icons';
+import { ChevronRight, Package, RefreshCcw } from '../../theme/icons';
 import type { Order } from '../../api';
 import { ordersQuery, productsQuery, useUid } from '../../queries';
 import { formatPrice } from '../../utils';
@@ -12,28 +12,33 @@ import { shop } from '../../store';
 import { colors, fonts, radius, shadows, type } from '../../theme';
 
 // 'Awaiting payment' never reaches the list (the server leaves unpaid orders out)
-const STATUS_COLORS: Record<Order['status'], string> = { 'Awaiting payment': colors.textMuted, Placed: colors.primary, Shipped: colors.primary, Delivered: colors.success, Cancelled: colors.textMuted };
+export const STATUS_COLORS: Record<Order['status'], string> = { 'Awaiting payment': colors.textMuted, Placed: colors.primary, Shipped: colors.primary, Delivered: colors.success, Cancelled: colors.textMuted };
 
-const formatDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+export const formatDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 // order ids are long; their first block is enough to tell orders apart
-const shortId = (id: string) => id.slice(0, 8).toUpperCase();
+export const shortId = (id: string) => id.slice(0, 8).toUpperCase();
 
-// The signed-in account's orders from the server, newest first. Each line shows the gift as it was ordered.
-function Orders() {
+// Adds an order's gifts as they are sold today (an order keeps only a snapshot) and opens the cart.
+// Ones no longer sold are skipped.
+export function useBuyAgain() {
   const navigation = useNavigation();
-  const uid = useUid();
-  const { data: orders } = useQuery(ordersQuery(uid));
   const { data: catalog } = useQuery(productsQuery);
-  const [authOpen, setAuthOpen] = useState(false);
-
-  // adds the gifts as they are sold today (an order keeps only a snapshot); ones no longer sold are skipped
-  const buyAgain = (order: Order) => {
+  return (order: Order) => {
     order.items.forEach(({ productId, qty }) => {
       const product = catalog?.data.find((p) => p.id === productId);
       if (product) shop.addToCart(product, qty);
     });
     navigation.navigate('Cart');
   };
+}
+
+// The signed-in account's orders from the server, newest first. Each line shows the gift as it was ordered.
+function Orders() {
+  const navigation = useNavigation();
+  const uid = useUid();
+  const { data: orders } = useQuery(ordersQuery(uid));
+  const buyAgain = useBuyAgain();
+  const [authOpen, setAuthOpen] = useState(false);
 
   const empty = (title: string, text: string, button: React.ReactNode) => (
     <View style={styles.empty}>
@@ -99,10 +104,22 @@ function Orders() {
 
               <View style={styles.cardFoot}>
                 <Text style={styles.total}>Total {formatPrice(order.total)}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Buy order ${shortId(order.id)} again`} onPress={() => buyAgain(order)} hitSlop={8} style={styles.again}>
-                  <RefreshCcw size={14} color={colors.primary} />
-                  <Text style={styles.againText}>Buy again</Text>
-                </Pressable>
+                <View style={styles.footActions}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Buy order ${shortId(order.id)} again`} onPress={() => buyAgain(order)} hitSlop={8} style={styles.again}>
+                    <RefreshCcw size={14} color={colors.primary} />
+                    <Text style={styles.againText}>Buy again</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`View details of order ${shortId(order.id)}`}
+                    onPress={() => navigation.navigate('OrderDetail', { id: order.id })}
+                    hitSlop={8}
+                    style={styles.again}
+                  >
+                    <Text style={styles.againText}>View details</Text>
+                    <ChevronRight size={14} color={colors.primary} />
+                  </Pressable>
+                </View>
               </View>
             </View>
           );
@@ -140,6 +157,7 @@ const styles = StyleSheet.create({
     borderTopColor: colors.separator,
   },
   total: { ...type.headline, color: colors.text },
+  footActions: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   again: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   againText: { ...type.subhead, fontFamily: fonts.semiBold, color: colors.primary },
 

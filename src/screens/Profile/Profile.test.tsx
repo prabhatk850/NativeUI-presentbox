@@ -29,6 +29,11 @@ describe('Profile screen', () => {
 
     await user.press(screen.getByRole('button', { name: 'My Cart' }));
     expect(useNavigation().navigate).toHaveBeenCalledWith('Cart');
+    await user.press(screen.getByRole('button', { name: 'My Orders' }));
+    expect(useNavigation().navigate).toHaveBeenCalledWith('Orders');
+    await user.press(screen.getByRole('button', { name: 'Payment methods' }));
+    expect(useNavigation().navigate).toHaveBeenCalledWith('PaymentMethods');
+    expect(await screen.findByText('PresentBox Cash INR 0')).toBeOnTheScreen();
 
     await user.press(screen.getByRole('button', { name: 'Wishlist' }));
     expect(await screen.findByRole('header', { name: 'Wishlist (1)' })).toBeOnTheScreen();

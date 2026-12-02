@@ -25,6 +25,23 @@ function readAddress(a = {}) {
   return { address: { label: a.label, name: a.name.trim(), phone: a.phone, line: a.line.trim(), city: a.city.trim(), pincode: a.pincode } };
 }
 
+// Saved payment methods (checked again here, like addresses). The app shows the same wallet list.
+export const WALLETS = ['Paytm', 'PhonePe', 'Amazon Pay', 'Mobikwik', 'Freecharge', 'Airtel Payments Bank'];
+const MAX_PAYMENT_METHODS = 10;
+function readPaymentMethod(m = {}) {
+  if (m.type === 'upi') {
+    return typeof m.vpa === 'string' && /^[\w.-]{2,256}@[a-z][a-z0-9]{1,63}$/i.test(m.vpa.trim())
+      ? { method: { type: 'upi', vpa: m.vpa.trim().toLowerCase() } }
+      : { error: 'vpa must be a UPI ID like name@bank' };
+  }
+  if (m.type === 'wallet') {
+    if (!WALLETS.includes(m.provider)) return { error: `provider must be one of: ${WALLETS.join(', ')}` };
+    if (!/^[6-9]\d{9}$/.test(m.phone)) return { error: 'phone must be a 10-digit mobile number' };
+    return { method: { type: 'wallet', provider: m.provider, phone: m.phone } };
+  }
+  return { error: 'type must be upi or wallet' };
+}
+
 // [{ productId, qty }] of whole numbers (qty 1-99), copied field by field; null when anything else
 const readLines = (v, max) =>
   Array.isArray(v) && v.length <= max && v.every((l) => Number.isInteger(l?.productId) && Number.isInteger(l.qty) && l.qty >= 1 && l.qty <= 99)
@@ -34,9 +51,11 @@ const readLines = (v, max) =>
 // The HTTP API. Dependencies come in as arguments so tests run without Firebase, MongoDB or Contentful:
 //   verifyToken(idToken) → the decoded Firebase ID token ({ uid, email, ... }); throws if forged or expired
 //   users                → MongoDB collection, one document per Firebase user:
-//                          { _id: uid, email, role, createdAt, cash, addresses: [], cart: [], wishlist: [] }
+//                          { _id: uid, email, role, createdAt, cash, addresses: [], cart: [], wishlist: [],
+//                            paymentMethods: [], defaultPaymentMethod }
 //   orders               → MongoDB collection: { _id, uid, items, subtotal, delivery, total, address, payment, method,
-//                          paid, paidAt, razorpayOrderId, paymentId, razorpaySignature, status, statusNote, createdAt }
+//                          paid, paidAt, razorpayOrderId, paymentId, razorpaySignature, status, statusNote, createdAt,
+//                          history: [{ status, note, at }] (each admin status change, for the order page's tracker) }
 //                          (Razorpay's three ids are kept as its docs ask, to look a payment up later; card and UPI
 //                          details never come here)
 //   inventory            → MongoDB collection: { _id: productId, stock, updatedAt }, one per tracked product
@@ -67,6 +86,40 @@ export function createApp({ verifyToken, users, orders, inventory, getProduct, r
     return null;
   }
 
+  // An online order the shopper closed the checkout on, or left open (see releaseAbandoned): its stock goes back
+  // and it stays out of their list. A payment reported for it later takes the stock again (recordPayment).
+  async function release(filter) {
+    const order = await orders.findOneAndUpdate({ ...filter, status: 'Awaiting payment' }, { $set: { status: 'Payment cancelled' } });
+    if (order) await putBack(order.items);
+    return order;
+  }
+
+  // Records a Razorpay payment on its order, whichever of the app (POST /api/orders/:id/pay) or Razorpay's webhook
+  // reports it first, and however often: each step only matches the status it moves the order from. A released
+  // order takes its stock again; if that sold out meanwhile, it's cancelled and the money comes back as PresentBox Cash.
+  async function recordPayment(filter, paymentId, signature) {
+    const paid = { paid: true, paidAt: new Date(), paymentId, ...(signature && { razorpaySignature: signature }) };
+    const placed = await orders.findOneAndUpdate({ ...filter, status: 'Awaiting payment' }, { $set: { status: 'Placed', ...paid } }, { returnDocument: 'after' });
+    if (placed) return placed;
+    const released = await orders.findOne({ ...filter, status: 'Payment cancelled' });
+    if (released) {
+      const short = await takeStock(released.items);
+      const update = short ? { status: 'Cancelled', statusNote: 'Sold out before your payment arrived, so it was refunded as PresentBox Cash', ...paid } : { status: 'Placed', ...paid };
+      const revived = await orders.findOneAndUpdate({ _id: released._id, status: 'Payment cancelled' }, { $set: update }, { returnDocument: 'after' });
+      if (revived && short) await users.updateOne({ _id: released.uid }, { $inc: { cash: released.total } });
+      if (revived) return revived;
+      if (!short) await putBack(released.items); // a repeat delivery got there first
+    }
+    return orders.findOne({ ...filter, paymentId }); // recorded already, or null when it isn't ours
+  }
+
+  // Checkouts left open (browser closed, phone locked) give their stock back after 30 minutes; if Razorpay still
+  // reports a payment for one, recordPayment takes the stock again. index.js runs this every few minutes.
+  app.locals.releaseAbandoned = async (olderThanMs = 30 * 60_000) => {
+    const stale = await orders.find({ status: 'Awaiting payment', createdAt: { $lt: new Date(Date.now() - olderThanMs) } }).toArray();
+    return (await Promise.all(stale.map((o) => release({ _id: o._id })))).filter(Boolean).length;
+  };
+
   app.use((req, res, next) => {
     res.vary('Origin');
     if (corsOrigins.includes(req.get('Origin'))) {
@@ -79,6 +132,17 @@ export function createApp({ verifyToken, users, orders, inventory, getProduct, r
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
+
+  // Razorpay's webhook (Dashboard → Webhooks, event order.paid): payments the app never reported, e.g. a UPI request
+  // approved after the shopper closed the checkout, or a browser closed mid-payment. It's signed over the raw body,
+  // so this route reads the body itself, ahead of express.json(). Razorpay retries anything but a 2xx within 5 s.
+  app.post('/api/webhooks/razorpay', express.raw({ type: () => true }), async (req, res) => {
+    if (!razorpay?.verifyWebhook(req.body, req.get('X-Razorpay-Signature'))) return res.status(400).json({ error: 'Invalid signature' });
+    const { event, payload } = JSON.parse(req.body);
+    if (event === 'order.paid') await recordPayment({ razorpayOrderId: payload.order.entity.id }, payload.payment.entity.id);
+    res.sendStatus(200); // other events, and orders that aren't ours, are acknowledged so they aren't retried
+  });
+
   app.use(express.json());
 
   // Identity comes only from the verified token, never from a uid the client sends.
@@ -144,6 +208,43 @@ export function createApp({ verifyToken, users, orders, inventory, getProduct, r
     res.sendStatus(204);
   });
 
+  // ---- saved payment methods: UPI IDs and wallets, on the user's document (paymentMethods, defaultPaymentMethod).
+  // Not cards: RBI rules let only card networks, banks and tokenisation services (Razorpay) keep card numbers.
+
+  // the default is the one picked last, else the first saved
+  const savedMethods = (user) => {
+    const methods = user.paymentMethods ?? [];
+    const defaultId = methods.some((m) => m.id === user.defaultPaymentMethod) ? user.defaultPaymentMethod : methods[0]?.id;
+    return methods.map((m) => ({ ...m, isDefault: m.id === defaultId }));
+  };
+
+  app.get('/api/me/payment-methods', authenticate, (req, res) => res.json(savedMethods(req.user)));
+
+  app.post('/api/me/payment-methods', authenticate, async (req, res) => {
+    const { method, error } = readPaymentMethod(req.body);
+    if (error) return res.status(400).json({ error });
+    const saved = req.user.paymentMethods ?? [];
+    if (saved.length >= MAX_PAYMENT_METHODS) return res.status(400).json({ error: `At most ${MAX_PAYMENT_METHODS} payment methods` });
+    if (saved.some((m) => m.type === method.type && m.vpa === method.vpa && m.provider === method.provider && m.phone === method.phone)) {
+      return res.status(409).json({ error: 'That payment method is already saved' });
+    }
+    const added = { id: randomUUID(), ...method };
+    await users.updateOne(mine(req), { $push: { paymentMethods: added }, ...(req.body.makeDefault && { $set: { defaultPaymentMethod: added.id } }) });
+    res.status(201).json(added);
+  });
+
+  app.put('/api/me/payment-methods/default', authenticate, async (req, res) => {
+    if (!req.user.paymentMethods?.some((m) => m.id === req.body?.id)) return res.status(404).json({ error: 'Payment method not found' });
+    await users.updateOne(mine(req), { $set: { defaultPaymentMethod: req.body.id } });
+    res.sendStatus(204);
+  });
+
+  app.delete('/api/me/payment-methods/:id', authenticate, async (req, res) => {
+    const { modifiedCount } = await users.updateOne(mine(req), { $pull: { paymentMethods: { id: req.params.id } } });
+    if (!modifiedCount) return res.status(404).json({ error: 'Payment method not found' });
+    res.sendStatus(204);
+  });
+
   // ---- cart and wishlist, so every device shows the same ones. Ids only: the app reads products from the catalog.
 
   app.get('/api/me/cart', authenticate, (req, res) => res.json({ cart: req.user.cart ?? [], wishlist: req.user.wishlist ?? [] }));
@@ -162,9 +263,8 @@ export function createApp({ verifyToken, users, orders, inventory, getProduct, r
   // keeps a snapshot (name, price, image, address) so later catalog edits don't rewrite past orders.
 
   // COD and PresentBox Cash orders are placed at once. Online ones come back 'Awaiting payment' with what Razorpay's
-  // checkout needs; POST /api/orders/:id/pay places them, DELETE /api/orders/:id drops them. Stock is held meanwhile.
-  // ponytail: a payment finished after the shopper closed the checkout isn't recorded, and an abandoned checkout
-  // (browser closed) holds its stock; add Razorpay's payment.captured webhook and a sweep before going live.
+  // checkout needs; POST /api/orders/:id/pay (or the webhook) places them, DELETE /api/orders/:id releases them.
+  // Stock is held meanwhile.
   app.post('/api/orders', authenticate, async (req, res) => {
     const items = readLines(req.body?.items, 50);
     if (!items?.length) return res.status(400).json({ error: 'items must be a non-empty list of { productId, qty }' });
@@ -222,24 +322,23 @@ export function createApp({ verifyToken, users, orders, inventory, getProduct, r
   });
 
   // the Razorpay checkout's success response, checked against our secret before the order counts as paid
+  // (when the webhook got there first, this still answers with the placed order)
   app.post('/api/orders/:id/pay', authenticate, async (req, res) => {
     const { paymentId, signature } = req.body ?? {};
-    const awaiting = { _id: req.params.id, uid: req.user._id, status: 'Awaiting payment' };
-    const pending = await orders.findOne(awaiting);
-    if (!pending) return res.status(404).json({ error: 'No order is waiting for this payment' });
-    if (!text(paymentId, 100) || !razorpay?.verify(pending.razorpayOrderId, paymentId, signature)) {
+    const mineOnline = { _id: req.params.id, uid: req.user._id };
+    const order = await orders.findOne(mineOnline);
+    if (!order?.razorpayOrderId) return res.status(404).json({ error: 'No order is waiting for this payment' });
+    if (!text(paymentId, 100) || !razorpay?.verify(order.razorpayOrderId, paymentId, signature)) {
       return res.status(400).json({ error: 'We couldn’t verify this payment' });
     }
-    const order = await orders.findOneAndUpdate(awaiting, { $set: { status: 'Placed', paid: true, paidAt: new Date(), paymentId, razorpaySignature: signature } }, { returnDocument: 'after' });
-    if (!order) return res.status(404).json({ error: 'No order is waiting for this payment' });
-    res.json(publicOrder(order));
+    const recorded = await recordPayment(mineOnline, paymentId, signature);
+    if (!recorded) return res.status(404).json({ error: 'No order is waiting for this payment' });
+    res.json(publicOrder(recorded));
   });
 
-  // the shopper closed the checkout without paying: the stock goes back, the order stays out of their list
+  // the shopper closed the checkout without paying
   app.delete('/api/orders/:id', authenticate, async (req, res) => {
-    const order = await orders.findOneAndUpdate({ _id: req.params.id, uid: req.user._id, status: 'Awaiting payment' }, { $set: { status: 'Payment cancelled' } });
-    if (!order) return res.status(404).json({ error: 'No order is waiting for payment' });
-    await putBack(order.items);
+    if (!(await release({ _id: req.params.id, uid: req.user._id }))) return res.status(404).json({ error: 'No order is waiting for payment' });
     res.sendStatus(204);
   });
 
@@ -255,7 +354,7 @@ export function createApp({ verifyToken, users, orders, inventory, getProduct, r
     }
     // a cancelled order is final: its stock went back, and taking it again could oversell. Unpaid ones aren't orders yet.
     const live = ['Placed', 'Shipped', 'Delivered'];
-    const before = await orders.findOneAndUpdate({ _id: req.params.id, status: { $in: live } }, { $set: { status, statusNote: note ?? null } }, { returnDocument: 'before' });
+    const before = await orders.findOneAndUpdate({ _id: req.params.id, status: { $in: live } }, { $set: { status, statusNote: note ?? null }, $push: { history: { status, note: note ?? null, at: new Date() } } }, { returnDocument: 'before' });
     if (!before) {
       return (await orders.findOne({ _id: req.params.id }))
         ? res.status(400).json({ error: 'A cancelled or unpaid order can’t change status' })

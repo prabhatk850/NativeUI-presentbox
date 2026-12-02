@@ -8,6 +8,7 @@ export type RootStackParamList = {
   Profile: undefined;
   ProductDetail: { id: number };
   Orders: undefined;
+  OrderDetail: { id: string };
   PaymentMethods: undefined;
   Help: { topic?: string } | undefined; // topic = FAQ topic shown first
   Occasions: undefined;
@@ -30,6 +31,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
       Profile: 'profile',
       ProductDetail: { path: 'products/:id', parse: { id: Number } },
       Orders: 'orders',
+      OrderDetail: 'orders/:id',
       PaymentMethods: 'payment-methods',
       Help: 'help',
       Occasions: 'occasions',

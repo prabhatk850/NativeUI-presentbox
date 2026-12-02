@@ -16,12 +16,12 @@ export const createQueryClient = (defaultOptions?: DefaultOptions) =>
 export const productsQuery = queryOptions({ queryKey: ['products'], queryFn: getProducts });
 export const headersQuery = queryOptions({ queryKey: ['headers'], queryFn: getHeaders });
 export const footerQuery = queryOptions({ queryKey: ['footer'], queryFn: getFooter });
-export const paymentMethodsQuery = queryOptions({ queryKey: ['paymentMethods'], queryFn: getPaymentMethods });
 
 // The signed-in account's data. The uid in the key keeps one account's data out of another's cache;
 // signed out (no uid) they don't load at all.
 export const addressesQuery = (uid?: string) => queryOptions({ queryKey: ['addresses', uid], queryFn: getAddresses, enabled: !!uid });
 export const ordersQuery = (uid?: string) => queryOptions({ queryKey: ['orders', uid], queryFn: getOrders, enabled: !!uid });
+export const paymentMethodsQuery = (uid?: string) => queryOptions({ queryKey: ['paymentMethods', uid], queryFn: getPaymentMethods, enabled: !!uid });
 
 export const meQuery = (uid?: string) => queryOptions({ queryKey: ['me', uid], queryFn: getMe, enabled: !!uid });
 

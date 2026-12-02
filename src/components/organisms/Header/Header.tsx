@@ -38,7 +38,7 @@ const toMenu = (res: HeaderMenu[]): MenuEntry[] =>
   }));
 
 // routes that show a breadcrumb next to the logo (home shows just the logo)
-const PAGE_TITLES: Record<string, string> = { Products: 'Products', Cart: 'Cart', Checkout: 'Checkout', Profile: 'My Profile', Orders: 'Orders', PaymentMethods: 'Payment Methods', Help: 'Help Center', Occasions: 'Occasions', About: 'About', Careers: 'Careers', Inventory: 'Inventory' };
+const PAGE_TITLES: Record<string, string> = { Products: 'Products', Cart: 'Cart', Checkout: 'Checkout', Profile: 'My Profile', Orders: 'Orders', OrderDetail: 'Order details', PaymentMethods: 'Payment Methods', Help: 'Help Center', Occasions: 'Occasions', About: 'About', Careers: 'Careers', Inventory: 'Inventory' };
 
 type Props = {
   onOpenAuth?: () => void;
@@ -62,6 +62,8 @@ function Header({ onOpenAuth, center, transparent = false }: Props) {
   // as the pointer reaches a Pressable inside it, so hovering a tab or link closed the menu.)
   // Mouse and pen only: a touch has no hover, it opens with a tap and closes with the X.
   const hoverMenu = (open: boolean) => (e: RNPointerEvent) => e.nativeEvent.pointerType !== 'touch' && setLeftOpen(open);
+  // following a link closes it too: the pointer is still over the pill, so no pointer leave would
+  const closeMenu = () => setLeftOpen(false);
 
   const pageTitle = PAGE_TITLES[route.name];
   const crumbs = pageTitle ? [{ label: pageTitle }] : [];
@@ -92,7 +94,10 @@ function Header({ onOpenAuth, center, transparent = false }: Props) {
         style={[styles.coverLeft, leftOpen && [styles.coverLeftOpen, { minHeight: height * 0.6 }]]}
       >
         <View style={styles.head}>
-          {logo()}
+          {logo(() => {
+            closeMenu();
+            goHome();
+          })}
           {!leftOpen && <Breadcrumb items={crumbs} color={colors.white} />}
           {!leftOpen && <Menu size={22} color={colors.white} />}
           {leftOpen && (
@@ -107,7 +112,7 @@ function Header({ onOpenAuth, center, transparent = false }: Props) {
           )}
           {/* touch devices have no hover-out, so give them a close button */}
           {leftOpen && Platform.OS !== 'web' && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Close menu" onPress={() => setLeftOpen(false)} style={styles.closeMenu}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close menu" onPress={closeMenu} style={styles.closeMenu}>
               <X size={24} color={colors.white} />
             </Pressable>
           )}
@@ -120,6 +125,7 @@ function Header({ onOpenAuth, center, transparent = false }: Props) {
             links={activeMenu.links}
             img={activeMenu.img}
             grid={activeMenu.grid}
+            onNavigate={closeMenu}
           />
         )}
       </Pressable>

@@ -10,6 +10,7 @@ export { default as ChevronLeft } from 'lucide-react-native/icons/chevron-left';
 export { default as ChevronRight } from 'lucide-react-native/icons/chevron-right';
 export { default as CircleCheck } from 'lucide-react-native/icons/circle-check';
 export { default as CircleUser } from 'lucide-react-native/icons/circle-user';
+export { default as CircleX } from 'lucide-react-native/icons/circle-x';
 export { default as Clock } from 'lucide-react-native/icons/clock';
 export { default as CreditCard } from 'lucide-react-native/icons/credit-card';
 export { default as Eye } from 'lucide-react-native/icons/eye';

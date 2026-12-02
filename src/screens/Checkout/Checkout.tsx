@@ -6,7 +6,7 @@ import MainLayout from '../../components/templates/MainLayout/MainLayout';
 import Button from '../../components/atoms/Button/Button';
 import { Clock, CreditCard, Gift, Smartphone, Truck, Wallet, type LucideIcon } from '../../theme/icons';
 import { ApiError, dropOrder, payOrder, placeOrder, type PaymentMethod } from '../../api';
-import { meQuery, ordersQuery, stockQuery, useAddresses, useDeliveryAddress, useUid } from '../../queries';
+import { meQuery, ordersQuery, paymentMethodsQuery, stockQuery, useAddresses, useDeliveryAddress, useUid } from '../../queries';
 import { ONLINE_PAYMENTS, payWithRazorpay } from '../../services/razorpay';
 import { shop, useShop } from '../../store';
 import { cartTotals, formatPrice } from '../../utils';
@@ -31,6 +31,7 @@ function Checkout() {
   const { data: addresses } = useAddresses();
   const address = useDeliveryAddress();
   const { data: me } = useQuery(meQuery(uid));
+  const { data: saved } = useQuery(paymentMethodsQuery(uid));
   const navigation = useNavigation();
   const queryClient = useQueryClient();
   const [picked, setPicked] = useState<PaymentMethod | null>(null);
@@ -48,7 +49,8 @@ function Checkout() {
       : m === 'cash' && cash < total
         ? `Balance ${formatPrice(cash)}: not enough for this order`
         : null;
-  const method = picked ?? (online ? 'upi' : 'cod');
+  // the default saved method (Payment methods screen) comes first: its kind, upi or wallet
+  const method = picked ?? (online ? (saved?.find((m) => m.isDefault)?.type ?? 'upi') : 'cod');
 
   const pay = useMutation({
     // null once the order is placed, else why Razorpay's checkout didn't take the payment

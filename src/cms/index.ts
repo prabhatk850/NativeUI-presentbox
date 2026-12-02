@@ -77,7 +77,7 @@ const menuItem = ({ sys, fields: f }: Entry): HeaderMenu => ({
 
 const product = ({ fields: f }: Entry): Product => ({
   id: f.productId,
-  categoryId: f.category?.fields.categoryId,
+  categoryId: f.categoryId?.fields.categoryId, // a link to the category entry, despite the field name
   type: f.badge,
   Raiting: f.rating,
   name: f.name,

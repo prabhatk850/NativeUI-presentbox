@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import ProductDetail from './ProductDetail';
 import { useShop } from '../../store';
 import page from '../../mocks/productPage.json';
+import { resetApi } from '../../mocks/api';
 
 const cake = page.data.find((p) => p.name === 'Bento Lunchbox Cake')!;
 const otherCakes = page.data.filter((p) => p.categoryId === cake.categoryId && p.id !== cake.id);
@@ -67,6 +68,23 @@ describe('ProductDetail sheet', () => {
 
     await user.press(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(useNavigation().goBack).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    [3, 'Only a Few Left in Stock!', 1],
+    [1, 'Only a Few Left in Stock!', 1],
+    [0, 'Out of stock', 2], // the note and the button
+  ])('with %i in stock says "%s"', async (left, note, times) => {
+    resetApi({ stock: { [cake.id]: left } });
+    await render(screenFor(cake.id));
+    expect(await screen.findAllByText(note)).toHaveLength(times);
+  });
+
+  it('says nothing about stock when more than 3 are left', async () => {
+    resetApi({ stock: { [cake.id]: 4 } });
+    await render(screenFor(cake.id));
+    await screen.findByRole('header', { name: cake.name });
+    expect(screen.queryByText('Only a Few Left in Stock!')).not.toBeOnTheScreen();
   });
 
   it('shows not found for an unknown id', async () => {

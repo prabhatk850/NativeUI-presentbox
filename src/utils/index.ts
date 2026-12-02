@@ -31,6 +31,9 @@ export function cartTotals(lines: { product: { price: string }; qty: number }[])
   return { subtotal, delivery, total: subtotal + delivery };
 }
 
+// Wallets a shopper can save (Payment methods screen); the server accepts the same list (server/src/app.js)
+export const WALLETS = ['Paytm', 'PhonePe', 'Amazon Pay', 'Mobikwik', 'Freecharge', 'Airtel Payments Bank'];
+
 // What shoppers are told about stock (undefined = not tracked, so nothing to say). Low means "Only 3 left".
 export const LOW_STOCK = 5;
 export const stockLabel = (stock?: number) =>

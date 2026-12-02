@@ -10,7 +10,8 @@ import type { MenuItem } from '../FooterMenuCard/FooterMenuCard';
 type LinkGroup = { id: string; navlinks?: MenuItem[]; items?: MenuItem[] };
 type Links = LinkGroup[] | MenuItem[] | MenuItem[][];
 type Img = string | { url?: string } | null;
-type Props = { heading?: string; subheading?: string; links?: Links; img?: Img | Img[]; grid?: string };
+// onNavigate: called when a link is followed, so the header can close the menu
+type Props = { heading?: string; subheading?: string; links?: Links; img?: Img | Img[]; grid?: string; onNavigate?: () => void };
 
 function chunkArray<T>(arr: T[], n: number): T[][] {
   const result: T[][] = Array.from({ length: n }, () => []);
@@ -40,10 +41,10 @@ export function normalizeGroupsForThreeColumns(links?: Links): MenuItem[][] {
   return chunkArray(links as MenuItem[], 3);
 }
 
-const LinkList = ({ items, style }: { items: MenuItem[]; style?: object }) => (
+const LinkList = ({ items, style, onNavigate }: { items: MenuItem[]; style?: object; onNavigate?: () => void }) => (
   <View style={[styles.links, style]}>
     {items.map(({ id, lable, url }) => (
-      <Link key={id} href={withCategory(url, lable)} color={colors.white} arrow style={styles.linkText}>
+      <Link key={id} href={withCategory(url, lable)} color={colors.white} arrow style={styles.linkText} onPress={onNavigate}>
         {lable}
       </Link>
     ))}
@@ -53,7 +54,7 @@ const LinkList = ({ items, style }: { items: MenuItem[]; style?: object }) => (
 // Desktop header mega menu. grid picks the layout:
 // heading_menu_item_image = text | links | image, heading_image_image = text | image,
 // menu_item_menu_item_menu_item = three link columns.
-function MegaMenu({ heading, subheading, links, img, grid }: Props) {
+function MegaMenu({ heading, subheading, links, img, grid, onNavigate }: Props) {
   const template = grid ?? 'heading_image_image';
   const imageUri = getImageUrl(img == null ? null : [img].flat()[0]);
   const withText = template === 'heading_image_image' || template === 'heading_menu_item_image';
@@ -70,12 +71,12 @@ function MegaMenu({ heading, subheading, links, img, grid }: Props) {
         )}
 
         {template === 'heading_menu_item_image' && (
-          <LinkList items={flattenLinksForMenu(links)} style={styles.narrow} />
+          <LinkList items={flattenLinksForMenu(links)} style={styles.narrow} onNavigate={onNavigate} />
         )}
 
         {template === 'menu_item_menu_item_menu_item' &&
           normalizeGroupsForThreeColumns(links).map((col, i) => (
-            <LinkList key={i} items={col} style={styles.column} />
+            <LinkList key={i} items={col} style={styles.column} onNavigate={onNavigate} />
           ))}
 
         {withText && (

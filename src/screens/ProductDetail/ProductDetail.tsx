@@ -12,7 +12,6 @@ import { Check, Heart, MapPin, Share2, ShoppingBag, ShoppingCart, Star, type Luc
 import { useQuery } from '@tanstack/react-query';
 import { productsQuery, useDeliveryAddress, useStock } from '../../queries';
 import { shop, useShop } from '../../store';
-import { stockLabel } from '../../utils';
 import type { RootStackParamList } from '../../app/navigation';
 import { colors, fonts, radius, type } from '../../theme';
 
@@ -76,7 +75,8 @@ function Detail({ id }: { id: number }) {
   const share = () => Share.share({ message: `${product.name} (${product.price}) on PresentBox` }).catch(() => {});
   const stock = stockById[product.id]; // undefined: not tracked
   const soldOut = stock === 0;
-  const stockNote = stockLabel(stock);
+  // the detail page keeps low stock vague: 1–3 left reads as "a few", not a count
+  const stockNote = soldOut ? 'Out of stock' : stock && stock <= 3 ? 'Only a Few Left in Stock!' : null;
 
   const footer = (
     <View style={styles.footerRow}>

@@ -1,8 +1,7 @@
 // Account API: the PresentBox server (server/), one function per endpoint, each resolving to the response body.
-// Saved payment methods are still dummy data until a payment gateway is added. Site content comes from
-// Contentful, see src/cms. Jest and Storybook swap this module for the in-memory fake in src/mocks/api.ts.
+// Site content comes from Contentful, see src/cms. Jest and Storybook swap this module for the in-memory fake in
+// src/mocks/api.ts.
 import { auth } from '../config/firebase';
-import paymentMethods from '../mocks/paymentMethods.json';
 import { ApiError } from './ApiError';
 
 export { ApiError };
@@ -38,6 +37,7 @@ export const removeAddress = (id: string) => send<void>('DELETE', `/api/me/addre
 
 // Prices are whole rupees, set by the server from the catalog; each line keeps the product as it was when ordered.
 export type OrderLine = { productId: number; qty: number; name: string; price: number; img: string };
+export type OrderStatus = 'Awaiting payment' | 'Placed' | 'Shipped' | 'Delivered' | 'Cancelled';
 export type Order = {
   id: string;
   items: OrderLine[];
@@ -46,9 +46,14 @@ export type Order = {
   total: number;
   address: Address;
   payment: string; // as shown: 'UPI', 'Cash on delivery', …
-  status: 'Awaiting payment' | 'Placed' | 'Shipped' | 'Delivered' | 'Cancelled';
+  status: OrderStatus;
   statusNote: string | null;
   createdAt: string; // ISO timestamp
+  // missing on orders placed before payments were tracked
+  paid?: boolean; // COD: once delivered; PresentBox Cash: at once; online: once Razorpay confirms
+  paidAt?: string | null;
+  paymentId?: string; // Razorpay's, for support
+  history?: { status: OrderStatus; note: string | null; at: string }[]; // status changes after placing, oldest first
 };
 // cash = PresentBox Cash. upi, card, wallet and paylater are paid in Razorpay's checkout (services/razorpay).
 export type PaymentMethod = 'upi' | 'card' | 'wallet' | 'paylater' | 'cash' | 'cod';
@@ -73,4 +78,11 @@ export type Stock = Record<number, number>;
 export const getStock = () => apiFetch<Stock>('/api/stock');
 export const setStock = (productId: number, stock: number | null) => send<{ productId: number; stock: number | null }>('PUT', `/api/inventory/${productId}`, { stock });
 
-export const getPaymentMethods = async () => paymentMethods;
+// Saved UPI IDs and wallets, picked first at checkout. Never cards: RBI rules let only card networks, banks and
+// tokenisation services keep card numbers, so cards are paid in Razorpay's window. Wallet providers: WALLETS in utils.
+export type NewPaymentMethod = { type: 'upi'; vpa: string } | { type: 'wallet'; provider: string; phone: string };
+export type SavedPaymentMethod = NewPaymentMethod & { id: string; isDefault: boolean }; // default: picked last, else the first
+export const getPaymentMethods = () => apiFetch<SavedPaymentMethod[]>('/api/me/payment-methods');
+export const savePaymentMethod = (method: NewPaymentMethod & { makeDefault?: boolean }) => send<NewPaymentMethod & { id: string }>('POST', '/api/me/payment-methods', method);
+export const setDefaultPaymentMethod = (id: string) => send<void>('PUT', '/api/me/payment-methods/default', { id });
+export const removePaymentMethod = (id: string) => send<void>('DELETE', `/api/me/payment-methods/${encodeURIComponent(id)}`);

@@ -1,12 +1,13 @@
 /* global structuredClone */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { createHmac } from 'node:crypto';
 import { createApp } from './app.js';
 import { createRazorpay } from './razorpay.js';
 
 // In-memory stand-in for a MongoDB collection, covering only the calls and operators app.js uses.
-const OPS = { $gte: (a, b) => a >= b, $ne: (a, b) => a !== b, $in: (a, b) => b.includes(a) };
+const OPS = { $gte: (a, b) => a >= b, $lt: (a, b) => a < b, $ne: (a, b) => a !== b, $in: (a, b) => b.includes(a) };
 const fits = (value, cond) => (cond && typeof cond === 'object' ? Object.entries(cond).every(([op, v]) => OPS[op](value, v)) : value === cond);
 const matches = (doc, filter) => Object.entries(filter).every(([k, cond]) => fits(doc[k], cond));
 function apply(doc, { $set = {}, $inc = {}, $push = {}, $pull = {} }) {
@@ -71,11 +72,13 @@ const razorpay = {
   keyId: 'rzp_test_key',
   createOrder: async ({ amount, receipt }) => ({ id: `order_${receipt.slice(0, 8)}`, amount }),
   verify: (orderId, paymentId, signature) => signature === `signed:${orderId}|${paymentId}`,
+  verifyWebhook: (rawBody, signature) => signature === `signed:${rawBody}`,
 };
 
-let server, base;
+let app, server, base;
 before(async () => {
-  server = createApp({ verifyToken, users, orders, inventory, getProduct, razorpay, corsOrigins: ['http://localhost:5173'] }).listen(0);
+  app = createApp({ verifyToken, users, orders, inventory, getProduct, razorpay, corsOrigins: ['http://localhost:5173'] });
+  server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://localhost:${server.address().port}`;
 });
@@ -166,6 +169,7 @@ test('only admins update an order status', async () => {
   assert.equal((await update('uid:root', { status: 'Lost' })).status, 400);
   const shipped = await json(update('uid:root', { status: 'Shipped', note: 'Arriving by Sat' }));
   assert.deepEqual([shipped.status, shipped.statusNote, shipped.paid], ['Shipped', 'Arriving by Sat', false]);
+  assert.deepEqual(orders.docs.get(order.id).history.map(({ status, note }) => [status, note]), [['Shipped', 'Arriving by Sat']]);
   const delivered = await json(update('uid:root', { status: 'Delivered' }));
   assert.equal(delivered.paid, true); // cash on delivery: collected
   assert.ok(orders.docs.get(order.id).paidAt);
@@ -246,7 +250,7 @@ test('an online payment counts only once Razorpay signed it, and a closed checko
   const paid = await json(pay(order.id, { paymentId: 'pay_1', signature }));
   assert.deepEqual([paid.status, paid.payment, paid.paid, paid.paymentId, paid.razorpaySignature], ['Placed', 'UPI', true, 'pay_1', signature]);
   assert.ok(paid.paidAt);
-  assert.equal((await pay(order.id, { paymentId: 'pay_1', signature })).status, 404); // once
+  assert.equal((await json(pay(order.id, { paymentId: 'pay_1', signature }))).paidAt, paid.paidAt); // reported twice: recorded once
   assert.deepEqual((await json(call('/api/orders', 'uid:kim'))).map((o) => o.id), [order.id]);
 
   const closed = await json(place());
@@ -264,6 +268,108 @@ test('accepts only a Razorpay signature made with the key secret', () => {
   assert.equal(rzp.verify('order_1', 'pay_2', signature), false);
   assert.equal(rzp.verify('order_1', 'pay_1', undefined), false);
   assert.equal(createRazorpay({ keyId: '', keySecret: '' }), null);
+
+  // webhooks: signed over the raw body with the webhook secret, not the API key secret
+  const hooked = createRazorpay({ keyId: 'rzp_test_key', keySecret: 'secret', webhookSecret: 'whsec' });
+  const body = Buffer.from('{"event":"order.paid"}');
+  const hmac = (key) => createHmac('sha256', key).update(body).digest('hex');
+  assert.equal(hooked.verifyWebhook(body, hmac('whsec')), true);
+  assert.equal(hooked.verifyWebhook(body, hmac('secret')), false);
+  assert.equal(hooked.verifyWebhook(body.toString(), hmac('whsec')), false); // parsed or re-encoded: refused
+  assert.equal(rzp.verifyWebhook(body, hmac('whsec')), false); // no webhook secret set
+});
+
+// Razorpay's webhook: the raw JSON body, signed (the stand-in's way) unless a signature is given
+const hook = (event, signature) => {
+  const raw = JSON.stringify(event);
+  return fetch(`${base}/api/webhooks/razorpay`, { method: 'POST', body: raw, headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': signature ?? `signed:${raw}` } });
+};
+const orderPaid = (orderId, paymentId) => ({
+  entity: 'event',
+  event: 'order.paid',
+  contains: ['payment', 'order'],
+  payload: { payment: { entity: { id: paymentId, order_id: orderId, status: 'captured' } }, order: { entity: { id: orderId, status: 'paid' } } },
+});
+
+test('Razorpay’s webhook records payments the app never reported, once each, even after the checkout was closed', async () => {
+  const address = await json(call('/api/me/addresses', 'uid:lea', { method: 'POST', body: home }));
+  const place = () => json(call('/api/orders', 'uid:lea', { method: 'POST', body: { items: [{ productId: 5, qty: 1 }], addressId: address.id, payment: 'card' } }));
+  const close = (order) => call(`/api/orders/${order.id}`, 'uid:lea', { method: 'DELETE' });
+  const stock = async () => (await json(call('/api/stock')))[5];
+
+  // the browser closed mid-payment: only Razorpay tells us
+  await setStock('uid:root', 5, 1);
+  const first = await place();
+  assert.equal((await hook(orderPaid(first.razorpayOrderId, 'pay_a'), 'forged')).status, 400);
+  assert.equal((await hook(orderPaid(first.razorpayOrderId, 'pay_a'))).status, 200);
+  assert.equal((await hook(orderPaid(first.razorpayOrderId, 'pay_a'))).status, 200); // delivered twice
+  assert.deepEqual((await json(call('/api/orders', 'uid:lea'))).map((o) => [o.id, o.status, o.paymentId]), [[first.id, 'Placed', 'pay_a']]);
+  assert.equal(await stock(), 0); // taken once
+  // the app reporting the same payment afterwards gets the placed order
+  const reported = await json(call(`/api/orders/${first.id}/pay`, 'uid:lea', { method: 'POST', body: { paymentId: 'pay_a', signature: `signed:${first.razorpayOrderId}|pay_a` } }));
+  assert.equal(reported.status, 'Placed');
+
+  // closed the checkout, then approved the UPI request: the order comes back and takes its stock again
+  await setStock('uid:root', 5, 1);
+  const second = await place();
+  await close(second);
+  assert.equal(await stock(), 1);
+  await hook(orderPaid(second.razorpayOrderId, 'pay_b'));
+  await hook(orderPaid(second.razorpayOrderId, 'pay_b'));
+  assert.equal(orders.docs.get(second.id).status, 'Placed');
+  assert.equal(await stock(), 0);
+
+  // ...unless it sold out meanwhile: then it's cancelled and the money comes back as PresentBox Cash, once
+  await setStock('uid:root', 5, 1);
+  const third = await place();
+  await close(third);
+  await setStock('uid:root', 5, 0); // someone else bought it
+  await hook(orderPaid(third.razorpayOrderId, 'pay_c'));
+  await hook(orderPaid(third.razorpayOrderId, 'pay_c'));
+  assert.deepEqual([orders.docs.get(third.id).status, orders.docs.get(third.id).paid], ['Cancelled', true]);
+  assert.equal((await json(call('/api/me', 'uid:lea'))).cash, 948);
+  assert.equal(await stock(), 0);
+
+  assert.equal((await hook(orderPaid('order_not_ours', 'pay_x'))).status, 200); // acknowledged, ignored
+  assert.equal((await hook({ event: 'payment.failed', payload: {} })).status, 200);
+  await setStock('uid:root', 5, null);
+});
+
+test('a checkout left open gives its stock back after 30 minutes', async () => {
+  await setStock('uid:root', 5, 1);
+  const address = await json(call('/api/me/addresses', 'uid:max', { method: 'POST', body: home }));
+  const order = await json(call('/api/orders', 'uid:max', { method: 'POST', body: { items: [{ productId: 5, qty: 1 }], addressId: address.id, payment: 'upi' } }));
+
+  assert.equal(await app.locals.releaseAbandoned(), 0); // still paying
+  orders.docs.get(order.id).createdAt = new Date(Date.now() - 31 * 60_000);
+  assert.equal(await app.locals.releaseAbandoned(), 1);
+  assert.equal(orders.docs.get(order.id).status, 'Payment cancelled');
+  assert.deepEqual(await json(call('/api/stock')), { 5: 1 });
+  assert.equal(await app.locals.releaseAbandoned(), 0); // released once
+  await setStock('uid:root', 5, null);
+});
+
+test('saves UPI IDs and wallets per user, never cards, and keeps one default', async () => {
+  const methods = () => json(call('/api/me/payment-methods', 'uid:nia'));
+  const save = (body) => call('/api/me/payment-methods', 'uid:nia', { method: 'POST', body });
+
+  assert.deepEqual(await methods(), []);
+  for (const bad of [{ type: 'upi', vpa: 'not-an-id' }, { type: 'wallet', provider: 'Bitcoin', phone: '9876543210' }, { type: 'wallet', provider: 'Paytm', phone: '123' }, { type: 'card', number: '4111111111111111' }]) {
+    assert.equal((await save(bad)).status, 400);
+  }
+  const upi = await json(save({ type: 'upi', vpa: ' Nia@OkICICI ', role: 'admin' }));
+  assert.deepEqual({ ...upi, id: 'x' }, { id: 'x', type: 'upi', vpa: 'nia@okicici' }); // trimmed, lower-cased, extras dropped
+  assert.equal((await save({ type: 'upi', vpa: 'nia@okicici' })).status, 409);
+  const paytm = await json(save({ type: 'wallet', provider: 'Paytm', phone: '9876543210', makeDefault: true }));
+  assert.deepEqual((await methods()).map((m) => [m.id, m.isDefault]), [[upi.id, false], [paytm.id, true]]);
+  assert.deepEqual(await json(call('/api/me/payment-methods', 'uid:otto')), []); // only nia's
+
+  assert.equal((await call('/api/me/payment-methods/default', 'uid:nia', { method: 'PUT', body: { id: 'nope' } })).status, 404);
+  assert.equal((await call('/api/me/payment-methods/default', 'uid:nia', { method: 'PUT', body: { id: upi.id } })).status, 204);
+  assert.deepEqual((await methods()).map((m) => m.isDefault), [true, false]);
+  assert.equal((await call(`/api/me/payment-methods/${upi.id}`, 'uid:otto', { method: 'DELETE' })).status, 404);
+  assert.equal((await call(`/api/me/payment-methods/${upi.id}`, 'uid:nia', { method: 'DELETE' })).status, 204);
+  assert.deepEqual((await methods()).map((m) => [m.id, m.isDefault]), [[paytm.id, true]]); // the default moves on
 });
 
 test('keeps the cart and wishlist per user, ids only', async () => {
