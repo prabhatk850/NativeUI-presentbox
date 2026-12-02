@@ -66,7 +66,7 @@ function buildSeed() {
       name: p.name,
       price: Number(p.price.replace(/[^\d.]/g, '')), // "INR 1,499" → 1499
       image: asset(p.img, p.name),
-      category: categories[p.categoryId],
+      categoryId: categories[p.categoryId],
       occasions: p.occasionIds.map((id) => occasions[id]),
       gender: p.gender,
       rating: p.Raiting,

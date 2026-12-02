@@ -33,7 +33,8 @@
       "payment": "Cash on delivery",
       "status": "Shipped",
       "statusNote": "Arriving by Sat, 18 Oct",
-      "createdAt": "2026-10-14T10:30:00.000Z"
+      "createdAt": "2026-10-14T10:30:00.000Z",
+      "history": [{ "status": "Shipped", "note": "Arriving by Sat, 18 Oct", "at": "2026-10-15T09:00:00.000Z" }]
     },
     {
       "id": "PB-20317",

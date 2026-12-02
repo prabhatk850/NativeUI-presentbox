@@ -3,11 +3,10 @@
 // and stories need no network. Seed data the way the app does, e.g. `await addAddress(home)`; resetApi() empties
 // it, and takes what has no function of its own (past orders, stock, the signed-in user's role and PresentBox Cash,
 // whether online payments are set up). Online payments skip Razorpay's signature check, server/src/app.test.js covers it.
-import type { Address, NewAddress, NewOrder, Order, PaymentMethod, PlacedOrder, Profile, Role, SavedCart, Stock } from '../api';
+import type { Address, NewAddress, NewOrder, NewPaymentMethod, Order, PaymentMethod, PlacedOrder, Profile, Role, SavedCart, Stock } from '../api';
 import { ApiError } from '../api/ApiError';
 import { DELIVERY_FEE, FREE_DELIVERY_FROM, priceValue } from '../utils';
 import productPage from './productPage.json';
-import paymentMethods from './paymentMethods.json';
 
 export { ApiError };
 
@@ -19,6 +18,8 @@ let role: Role = 'customer';
 let cash = 0;
 let onlinePayments = true;
 let nextId = 1;
+let paymentMethods: (NewPaymentMethod & { id: string })[] = [];
+let defaultPaymentMethod: string | null = null;
 
 const PAYMENTS: Record<PaymentMethod, string> = { upi: 'UPI', card: 'Card', wallet: 'Wallet', paylater: 'Pay Later', cash: 'PresentBox Cash', cod: 'Cash on delivery' };
 const putBack = (items: { productId: number; qty: number }[]) => items.forEach(({ productId, qty }) => stock[productId] !== undefined && (stock[productId] += qty));
@@ -32,6 +33,8 @@ export function resetApi(seed: { orders?: Order[]; stock?: Stock; role?: Role; c
   cash = seed.cash ?? 0;
   onlinePayments = seed.onlinePayments ?? true;
   nextId = 1;
+  paymentMethods = [];
+  defaultPaymentMethod = null;
 }
 
 export const getMe = async (): Promise<Profile> => ({ uid: 'me', email: 'me@example.com', role, createdAt: new Date(0).toISOString(), cash, onlinePayments });
@@ -83,16 +86,18 @@ export async function placeOrder({ items, addressId, payment }: NewOrder): Promi
     address,
     payment: PAYMENTS[payment],
     status: online ? 'Awaiting payment' : 'Placed',
+    paid: payment === 'cash',
+    paidAt: payment === 'cash' ? new Date().toISOString() : null,
     statusNote: null,
     createdAt: new Date().toISOString(),
   };
   orders = [order, ...orders];
   return online ? { ...order, razorpay: { keyId: 'rzp_test_fake', orderId: `order_rzp_${order.id}`, amount: total * 100 } } : order;
 }
-export async function payOrder(id: string) {
+export async function payOrder(id: string, { paymentId }: { paymentId: string }) {
   const order = orders.find((o) => o.id === id && o.status === 'Awaiting payment');
   if (!order) throw new ApiError(404, 'No order is waiting for this payment');
-  order.status = 'Placed';
+  Object.assign(order, { status: 'Placed', paid: true, paidAt: new Date().toISOString(), paymentId });
   return order;
 }
 export async function dropOrder(id: string) {
@@ -107,4 +112,20 @@ export async function saveCart(cart: SavedCart) {
   saved = cart;
 }
 
-export const getPaymentMethods = async () => paymentMethods;
+// (the server's checks, e.g. no duplicates, are left to server/src/app.test.js)
+export async function getPaymentMethods() {
+  const defaultId = paymentMethods.some((m) => m.id === defaultPaymentMethod) ? defaultPaymentMethod : paymentMethods[0]?.id;
+  return paymentMethods.map((m) => ({ ...m, isDefault: m.id === defaultId }));
+}
+export async function savePaymentMethod({ makeDefault, ...method }: NewPaymentMethod & { makeDefault?: boolean }) {
+  const added = { ...method, id: `method-${nextId++}` };
+  paymentMethods = [...paymentMethods, added];
+  if (makeDefault) defaultPaymentMethod = added.id;
+  return added;
+}
+export async function setDefaultPaymentMethod(id: string) {
+  defaultPaymentMethod = id;
+}
+export async function removePaymentMethod(id: string) {
+  paymentMethods = paymentMethods.filter((m) => m.id !== id);
+}

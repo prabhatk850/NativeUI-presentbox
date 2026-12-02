@@ -46,6 +46,15 @@ describe('Header on wide screens', () => {
     expect(screen.queryByRole('tab')).not.toBeOnTheScreen();
   });
 
+  it('closes the mega menu when one of its links is followed', async () => {
+    await render(<Header />);
+    await fireEvent(screen.getByTestId('header-menu'), 'pointerEnter', { nativeEvent: { pointerType: 'mouse' } });
+    const [link] = (await screen.findAllByRole('link')).filter((l) => l.props.accessibilityLabel !== 'PresentBox home');
+    await userEvent.setup().press(link);
+    expect(useLinkTo()).toHaveBeenCalled();
+    expect(screen.queryByRole('tab')).not.toBeOnTheScreen(); // closed, though the pointer never left
+  });
+
   it('opens the auth modal on Sign in', async () => {
     const onOpenAuth = jest.fn();
     await render(<Header onOpenAuth={onOpenAuth} />);

@@ -39,12 +39,14 @@ describe('Orders screen', () => {
     expect(screen.getByText('Total INR 2,497')).toBeOnTheScreen(); // 1,499 + 2 × 499, free delivery
   });
 
-  it('opens an ordered gift and buys a whole order again', async () => {
+  it('opens an ordered gift and the order’s details, and buys a whole order again', async () => {
     const order = await ordered();
     const user = userEvent.setup();
     await render(<Orders />);
     await user.press(await screen.findByRole('button', { name: `View ${lamp.name}` }));
     expect(useNavigation().navigate).toHaveBeenCalledWith('ProductDetail', { id: lamp.id });
+    await user.press(screen.getByRole('button', { name: `View details of order ${shortId(order)}` }));
+    expect(useNavigation().navigate).toHaveBeenCalledWith('OrderDetail', { id: order.id });
 
     await user.press(screen.getByRole('button', { name: `Buy order ${shortId(order)} again` }));
     expect(useNavigation().navigate).toHaveBeenCalledWith('Cart');

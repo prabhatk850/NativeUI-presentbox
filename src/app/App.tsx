@@ -7,6 +7,7 @@ import Page from '../screens/Page/Page';
 import ProductDetail from '../screens/ProductDetail/ProductDetail';
 import { InventoryScreen } from '../screens/Inventory/Inventory';
 import { CheckoutScreen } from '../screens/Checkout/Checkout';
+import { OrderDetailScreen } from '../screens/OrderDetail/OrderDetail';
 import { watchAuth } from '../services/authService';
 import { watchCartSync } from '../services/cartSync';
 import { createQueryClient } from '../queries';
@@ -40,6 +41,7 @@ function App() {
             {/* drawn as a sheet over the page underneath, which stays visible */}
             <Stack.Screen name="ProductDetail" component={ProductDetail} options={{ presentation: 'transparentModal', animation: 'none' }} />
             <Stack.Screen name="Orders" component={Page} />
+            <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
             <Stack.Screen name="PaymentMethods" component={Page} />
             <Stack.Screen name="Help" component={Page} />
             <Stack.Screen name="Occasions" component={Page} />

@@ -5,9 +5,11 @@ import AddressModal from '../../components/organisms/AddressModal/AddressModal';
 import WishlistModal from '../../components/organisms/WishlistModal/WishlistModal';
 import Button from '../../components/atoms/Button/Button';
 import Auth from '../Auth/Auth';
-import { ChevronRight, CircleUser, Heart, MapPin, Package, ShoppingCart, type LucideIcon } from '../../theme/icons';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronRight, CircleUser, CreditCard, Heart, MapPin, Package, ShoppingBag, ShoppingCart, type LucideIcon } from '../../theme/icons';
 import { cartCount, useShop } from '../../store';
-import { useAddresses, useDeliveryAddress, useIsAdmin } from '../../queries';
+import { meQuery, ordersQuery, paymentMethodsQuery, useAddresses, useDeliveryAddress, useIsAdmin, useUid } from '../../queries';
+import { formatPrice } from '../../utils';
 import { logoutUser } from '../../services/authService';
 import { colors, fonts, radius, type } from '../../theme';
 
@@ -45,6 +47,10 @@ function Profile() {
   const items = useShop(cartCount);
   const address = useDeliveryAddress();
   const isAdmin = useIsAdmin();
+  const uid = useUid();
+  const { data: orders } = useQuery(ordersQuery(uid));
+  const { data: me } = useQuery(meQuery(uid));
+  const { data: methods = [] } = useQuery(paymentMethodsQuery(uid));
   const navigation = useNavigation();
   const [open, setOpen] = useState<null | 'auth' | 'address' | 'wishlist'>(null);
   const close = () => setOpen(null);
@@ -69,12 +75,24 @@ function Profile() {
 
           <View style={styles.group}>
             <Row icon={ShoppingCart} label="My Cart" detail={`${items} item${items === 1 ? '' : 's'}`} onPress={() => navigation.navigate('Cart')} />
+            <Row
+              icon={ShoppingBag}
+              label="My Orders"
+              detail={orders?.length ? `${orders.length} order${orders.length === 1 ? '' : 's'} · track and buy again` : 'Track and buy again'}
+              onPress={() => navigation.navigate('Orders')}
+            />
             <Row icon={Heart} label="Wishlist" detail={`${wishlist.length} saved`} onPress={() => setOpen('wishlist')} />
             <Row
               icon={MapPin}
               label="Saved addresses"
               detail={address ? `${addresses.length} saved · delivering to ${address.city} ${address.pincode}` : 'Add a delivery address'}
               onPress={() => setOpen('address')}
+            />
+            <Row
+              icon={CreditCard}
+              label="Payment methods"
+              detail={`${methods.length ? `${methods.length} saved · ` : ''}PresentBox Cash ${formatPrice(me?.cash ?? 0)}`}
+              onPress={() => navigation.navigate('PaymentMethods')}
               last={!isAdmin}
             />
             {isAdmin && <Row icon={Package} label="Inventory" detail="Stock for every gift" onPress={() => navigation.navigate('Inventory')} last />}

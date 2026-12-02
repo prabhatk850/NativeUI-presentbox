@@ -20,15 +20,6 @@ type Props = {
   stock?: number; // left in stock; undefined = not tracked. 0 disables adding to the cart
 };
 
-function Rating({ value }: { value: number }) {
-  return (
-    <View style={styles.rating}>
-      <Star size={12} color={colors.star} fill={colors.star} />
-      <Text style={styles.ratingText}>{value}</Text>
-    </View>
-  );
-}
-
 // The whole card is one tap target, as in native store apps (no separate arrow button).
 function ProductCard({ type: badge, rating, name, price, img, layout = 'grid', onPress, wishlisted = false, onToggleWishlist, onAddToCart, cartVerb = 'Add', stock }: Props) {
   const list = layout === 'list';
@@ -57,13 +48,21 @@ function ProductCard({ type: badge, rating, name, price, img, layout = 'grid', o
         )}
       </View>
       <View style={list ? styles.rowInfo : styles.tileInfo}>
-        {!!badge && <Text style={styles.badge}>{badge}</Text>}
-        <Text style={list ? styles.rowName : styles.tileName} numberOfLines={2}>
-          {name}
-        </Text>
+        {/* Badge and stock note sit inline (not on their own lines) so every grid tile is the same height. */}
+        <View style={styles.inline}>
+          <Text style={[list ? styles.rowName : styles.tileName, styles.shrink]} numberOfLines={list ? 2 : 1}>
+            {name}
+          </Text>
+          {!!badge && <Text style={styles.badge} numberOfLines={1}>{badge}</Text>}
+        </View>
         <Text style={styles.price}>{price}</Text>
-        <Rating value={rating} />
-        {!!stockNote && <Text style={styles.stock}>{stockNote}</Text>}
+        <View style={[styles.inline, styles.rating]}>
+          <View style={styles.stars}>
+            <Star size={12} color={colors.star} fill={colors.star} />
+            <Text style={styles.ratingText}>{rating}</Text>
+          </View>
+          {!!stockNote && <Text style={[styles.stock, styles.shrink]} numberOfLines={1}>{stockNote}</Text>}
+        </View>
         {onAddToCart && (
           <Pressable
             accessibilityRole="button"
@@ -99,9 +98,22 @@ const styles = StyleSheet.create({
   rowInfo: { flex: 1, gap: 2 },
   rowName: { ...type.headline, color: colors.text },
 
-  badge: { ...type.caption, fontFamily: fonts.semiBold, color: colors.primary },
+  inline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  shrink: { flexShrink: 1 },
+  badge: {
+    ...type.caption,
+    fontFamily: fonts.semiBold,
+    color: colors.white,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    overflow: 'hidden', // iOS Text ignores borderRadius without it
+    flexShrink: 0, // the title truncates instead (web shrank this to "Ne/w")
+  },
   price: { ...type.subhead, color: colors.text },
-  rating: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  rating: { marginTop: 2 },
+  stars: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   ratingText: { ...type.footnote, color: colors.textMuted },
   heart: {
     position: 'absolute',
@@ -128,7 +140,7 @@ const styles = StyleSheet.create({
   },
   addText: { ...type.caption, fontFamily: fonts.semiBold, color: colors.white },
   addDisabled: { backgroundColor: colors.textSubtle },
-  stock: { ...type.caption, fontFamily: fonts.semiBold, color: colors.primary, marginTop: 2 },
+  stock: { ...type.caption, fontFamily: fonts.semiBold, color: colors.primary },
 });
 
 export default ProductCard;

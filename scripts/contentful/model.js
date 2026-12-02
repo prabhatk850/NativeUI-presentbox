@@ -54,7 +54,7 @@ const contentTypes = [
     symbol('name', 'Name', required),
     integer('price', 'Price (INR)', required, range(0)),
     media('image', 'Image', 'image', required),
-    entry('category', 'Category', ['category'], required),
+    entry('categoryId', 'Category', ['category'], required), // field ID renamed from "category" in the live space
     entries('occasions', 'Occasions', ['occasion']),
     symbol('gender', 'For', oneOf(['All', 'Men', 'Women', 'Kids'])),
     number('rating', 'Rating', range(0, 5)),
