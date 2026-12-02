@@ -5,8 +5,10 @@ import AddressModal from '../../components/organisms/AddressModal/AddressModal';
 import WishlistModal from '../../components/organisms/WishlistModal/WishlistModal';
 import Button from '../../components/atoms/Button/Button';
 import Auth from '../Auth/Auth';
-import { ChevronRight, CircleUser, Heart, MapPin, ShoppingCart, type LucideIcon } from '../../theme/icons';
-import { cartCount, selectedAddress, shop, useShop } from '../../store';
+import { ChevronRight, CircleUser, Heart, MapPin, Package, ShoppingCart, type LucideIcon } from '../../theme/icons';
+import { cartCount, useShop } from '../../store';
+import { useAddresses, useDeliveryAddress, useIsAdmin } from '../../queries';
+import { logoutUser } from '../../services/authService';
 import { colors, fonts, radius, type } from '../../theme';
 
 const initials = (name: string) =>
@@ -37,13 +39,15 @@ function Row({ icon: Icon, label, detail, onPress, last }: { icon: LucideIcon; l
 }
 
 function Profile() {
-  const state = useShop();
+  const user = useShop((s) => s.user);
+  const wishlist = useShop((s) => s.wishlist);
+  const { data: addresses = [] } = useAddresses();
+  const items = useShop(cartCount);
+  const address = useDeliveryAddress();
+  const isAdmin = useIsAdmin();
   const navigation = useNavigation();
   const [open, setOpen] = useState<null | 'auth' | 'address' | 'wishlist'>(null);
   const close = () => setOpen(null);
-  const { user, wishlist, addresses } = state;
-  const items = cartCount(state);
-  const address = selectedAddress(state);
 
   return (
     <>
@@ -71,14 +75,15 @@ function Profile() {
               label="Saved addresses"
               detail={address ? `${addresses.length} saved · delivering to ${address.city} ${address.pincode}` : 'Add a delivery address'}
               onPress={() => setOpen('address')}
-              last
+              last={!isAdmin}
             />
+            {isAdmin && <Row icon={Package} label="Inventory" detail="Stock for every gift" onPress={() => navigation.navigate('Inventory')} last />}
           </View>
 
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              shop.signOut();
+              logoutUser(); // the auth listener clears the user
               navigation.navigate('Home');
             }}
             style={({ pressed }) => [styles.signOut, pressed && styles.pressed]}

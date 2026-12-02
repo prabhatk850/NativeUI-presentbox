@@ -2,37 +2,129 @@
   "data": [
     {
       "id": "PB-20481",
-      "placedOn": "2026-10-14",
+      "items": [
+        {
+          "productId": 25,
+          "qty": 1,
+          "name": "Sunset Projection Lamp",
+          "price": 1499,
+          "img": "https://images.unsplash.com/photo-1513519245088-0e12902e5a38?w=600&q=80"
+        },
+        {
+          "productId": 28,
+          "qty": 2,
+          "name": "Fairy Light Photo Clips",
+          "price": 499,
+          "img": "https://images.unsplash.com/photo-1603006905003-be475563bc59?w=600&q=80"
+        }
+      ],
+      "subtotal": 2497,
+      "delivery": 0,
+      "total": 2497,
+      "address": {
+        "id": "address-1",
+        "label": "Home",
+        "name": "Aanya Sharma",
+        "phone": "9876543210",
+        "line": "Flat 4B, Rose Apartments, MG Road",
+        "city": "New Delhi",
+        "pincode": "110001"
+      },
+      "payment": "Cash on delivery",
       "status": "Shipped",
       "statusNote": "Arriving by Sat, 18 Oct",
-      "items": [
-        { "productId": 25, "qty": 1 },
-        { "productId": 28, "qty": 2 }
-      ]
+      "createdAt": "2026-10-14T10:30:00.000Z"
     },
     {
       "id": "PB-20317",
-      "placedOn": "2026-10-02",
+      "items": [
+        {
+          "productId": 1,
+          "qty": 1,
+          "name": "Pastel Tulip Bouquet",
+          "price": 1499,
+          "img": "https://images.unsplash.com/photo-1490750967868-88aa4486c946?w=600&q=80"
+        },
+        {
+          "productId": 10,
+          "qty": 1,
+          "name": "Hazelnut Truffle Box (12)",
+          "price": 1299,
+          "img": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?w=600&q=80"
+        }
+      ],
+      "subtotal": 2798,
+      "delivery": 0,
+      "total": 2798,
+      "address": {
+        "id": "address-1",
+        "label": "Home",
+        "name": "Aanya Sharma",
+        "phone": "9876543210",
+        "line": "Flat 4B, Rose Apartments, MG Road",
+        "city": "New Delhi",
+        "pincode": "110001"
+      },
+      "payment": "Cash on delivery",
       "status": "Delivered",
       "statusNote": "Delivered on Sun, 5 Oct",
-      "items": [
-        { "productId": 1, "qty": 1 },
-        { "productId": 10, "qty": 1 }
-      ]
+      "createdAt": "2026-10-02T10:30:00.000Z"
     },
     {
       "id": "PB-19954",
-      "placedOn": "2026-09-21",
+      "items": [
+        {
+          "productId": 13,
+          "qty": 1,
+          "name": "Cozy Night-In Hamper",
+          "price": 2999,
+          "img": "https://images.unsplash.com/photo-1549465220-1a8b9238cd48?w=600&q=80"
+        }
+      ],
+      "subtotal": 2999,
+      "delivery": 0,
+      "total": 2999,
+      "address": {
+        "id": "address-1",
+        "label": "Home",
+        "name": "Aanya Sharma",
+        "phone": "9876543210",
+        "line": "Flat 4B, Rose Apartments, MG Road",
+        "city": "New Delhi",
+        "pincode": "110001"
+      },
+      "payment": "Cash on delivery",
       "status": "Delivered",
       "statusNote": "Delivered on Wed, 24 Sep",
-      "items": [{ "productId": 13, "qty": 1 }]
+      "createdAt": "2026-09-21T10:30:00.000Z"
     },
     {
       "id": "PB-19620",
-      "placedOn": "2026-09-08",
+      "items": [
+        {
+          "productId": 20,
+          "qty": 2,
+          "name": "Name Engraved Cafe Mug",
+          "price": 599,
+          "img": "https://images.unsplash.com/photo-1515378791036-0648a3ef77b2?w=600&q=80"
+        }
+      ],
+      "subtotal": 1198,
+      "delivery": 0,
+      "total": 1198,
+      "address": {
+        "id": "address-1",
+        "label": "Home",
+        "name": "Aanya Sharma",
+        "phone": "9876543210",
+        "line": "Flat 4B, Rose Apartments, MG Road",
+        "city": "New Delhi",
+        "pincode": "110001"
+      },
+      "payment": "Cash on delivery",
       "status": "Cancelled",
       "statusNote": "Refund of INR 1,598 sent to UPI",
-      "items": [{ "productId": 20, "qty": 2 }]
+      "createdAt": "2026-09-08T10:30:00.000Z"
     }
   ]
 }

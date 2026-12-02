@@ -1,23 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { getProducts } from '../../cms';
+import { useQuery } from '@tanstack/react-query';
+import { productsQuery } from '../../queries';
 import { breakpoints, colors, fonts, radius, type } from '../../theme';
-
-type Catalog = Awaited<ReturnType<typeof getProducts>>;
 
 // "Shop by occasion": one photo tile per occasion. A tile opens the products page on that occasion's chip.
 function Occasions() {
   const navigation = useNavigation();
   const { width } = useWindowDimensions();
   const columns = width >= breakpoints.mobile ? 4 : width >= breakpoints.tablet ? 3 : 2;
-  const [catalog, setCatalog] = useState<Catalog | null>(null);
-
-  useEffect(() => {
-    getProducts()
-      .then(setCatalog)
-      .catch((error) => console.error('Error fetching occasions:', error));
-  }, []);
+  const { data: catalog } = useQuery(productsQuery);
 
   const tiles = (catalog?.occasions ?? []).map((o) => {
     const gifts = catalog!.data.filter((p) => p.occasionIds.includes(o.id));

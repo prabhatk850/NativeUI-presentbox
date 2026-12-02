@@ -46,4 +46,19 @@ describe('ProductCard', () => {
     expect(screen.getByRole('button', { name: 'Remove eDisplay XG from wishlist' })).toBeSelected();
     expect(screen.queryByRole('button', { name: 'Add eDisplay XG to cart' })).not.toBeOnTheScreen();
   });
+
+  it('says when stock is low or gone, and stops adding a sold-out gift', async () => {
+    const onAddToCart = jest.fn();
+    const { rerender } = await render(<ProductCard {...props} onAddToCart={onAddToCart} stock={20} />);
+    expect(screen.queryByText(/left|stock/)).not.toBeOnTheScreen(); // plenty: nothing to say
+
+    await rerender(<ProductCard {...props} onAddToCart={onAddToCart} stock={3} />);
+    expect(screen.getByText('Only 3 left')).toBeOnTheScreen();
+
+    await rerender(<ProductCard {...props} onAddToCart={onAddToCart} stock={0} />);
+    expect(screen.getByText('Out of stock')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Add eDisplay XG to cart' })).toBeDisabled();
+    await userEvent.setup().press(screen.getByRole('button', { name: 'Add eDisplay XG to cart' }));
+    expect(onAddToCart).not.toHaveBeenCalled();
+  });
 });

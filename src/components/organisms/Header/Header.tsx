@@ -1,13 +1,15 @@
-import React, { useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import React, { useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type PointerEvent as RNPointerEvent } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import { useQuery } from '@tanstack/react-query';
 import { CircleUser, Menu, X } from '../../../theme/icons';
 import MegaMenu from '../../molecules/MegaMenu/MegaMenu';
 import Breadcrumb from '../../molecules/Breadcrumb/Breadcrumb';
 import Tabs from '../../atoms/Tabs/Tabs';
 import MobileHeader from './MobileHeader';
 import { DeliverTo, SearchButton, ShopActions } from './ShopActions';
-import { getHeaders } from '../../../cms';
+import type { HeaderMenu } from '../../../cms';
+import { headersQuery } from '../../../queries';
 import { useShop } from '../../../store';
 import type { MenuItem } from '../../molecules/FooterMenuCard/FooterMenuCard';
 import { breakpoints, colors, fonts, layout, shadows } from '../../../theme';
@@ -22,8 +24,21 @@ type MenuEntry = {
   grid: string;
 };
 
+// module-level so useQuery's select only reruns when the data changes
+const NO_MENU: MenuEntry[] = [];
+const toMenu = (res: HeaderMenu[]): MenuEntry[] =>
+  res.map((e) => ({
+    key: e.id,
+    name: e.name,
+    heading: e.menuDescription?.heading ?? '',
+    subheading: e.menuDescription?.description ?? '',
+    links: e.navlink ?? [],
+    img: e.img ?? null,
+    grid: e.grid ?? 'heading_image_image',
+  }));
+
 // routes that show a breadcrumb next to the logo (home shows just the logo)
-const PAGE_TITLES: Record<string, string> = { Products: 'Products', Cart: 'Cart', Profile: 'My Profile', Orders: 'Orders', PaymentMethods: 'Payment Methods', Help: 'Help Center', Occasions: 'Occasions', About: 'About', Careers: 'Careers' };
+const PAGE_TITLES: Record<string, string> = { Products: 'Products', Cart: 'Cart', Checkout: 'Checkout', Profile: 'My Profile', Orders: 'Orders', PaymentMethods: 'Payment Methods', Help: 'Help Center', Occasions: 'Occasions', About: 'About', Careers: 'Careers', Inventory: 'Inventory' };
 
 type Props = {
   onOpenAuth?: () => void;
@@ -33,34 +48,20 @@ type Props = {
 
 function Header({ onOpenAuth, center, transparent = false }: Props) {
   const navigation = useNavigation();
-  const { user } = useShop();
+  const user = useShop((s) => s.user);
   const route = useRoute();
   const { width, height } = useWindowDimensions();
   const isMobile = width < breakpoints.mobile;
 
-  const [menu, setMenu] = useState<MenuEntry[]>([]);
-  const [activeName, setActiveName] = useState<string | null>(null);
+  const { data: menu = NO_MENU } = useQuery({ ...headersQuery, select: toMenu });
+  const [pickedName, setActiveName] = useState<string | null>(null);
+  const activeName = pickedName ?? menu[0]?.name ?? null; // first menu until one is picked
   const [leftOpen, setLeftOpen] = useState(false); // desktop mega menu
-
-  useEffect(() => {
-    getHeaders()
-      .then((res) => {
-        const items: MenuEntry[] = res.map((e) => ({
-          key: e.id,
-          name: e.name,
-          heading: e.menuDescription?.heading ?? '',
-          subheading: e.menuDescription?.description ?? '',
-          links: e.navlink ?? [],
-          img: e.img ?? null,
-          grid: e.grid ?? 'heading_image_image',
-        }));
-        if (items.length > 0) {
-          setMenu(items);
-          setActiveName(items[0].name);
-        }
-      })
-      .catch((error) => console.error('Failed to load menu', error));
-  }, []);
+  // Opens on pointer enter, closes on pointer leave: the browser's own events, which ignore moving between the
+  // pill's children. (onHoverIn/onHoverOut can't be used here: react-native-web ends a Pressable's hover as soon
+  // as the pointer reaches a Pressable inside it, so hovering a tab or link closed the menu.)
+  // Mouse and pen only: a touch has no hover, it opens with a tap and closes with the X.
+  const hoverMenu = (open: boolean) => (e: RNPointerEvent) => e.nativeEvent.pointerType !== 'touch' && setLeftOpen(open);
 
   const pageTitle = PAGE_TITLES[route.name];
   const crumbs = pageTitle ? [{ label: pageTitle }] : [];
@@ -84,8 +85,9 @@ function Header({ onOpenAuth, center, transparent = false }: Props) {
   return (
     <View pointerEvents="box-none" style={[styles.wrapper, styles.desktopWrapper]}>
       <Pressable
-        onHoverIn={() => setLeftOpen(true)}
-        onHoverOut={() => setLeftOpen(false)}
+        testID="header-menu"
+        onPointerEnter={hoverMenu(true)}
+        onPointerLeave={hoverMenu(false)}
         onPress={() => !leftOpen && setLeftOpen(true)}
         style={[styles.coverLeft, leftOpen && [styles.coverLeftOpen, { minHeight: height * 0.6 }]]}
       >

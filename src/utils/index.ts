@@ -21,6 +21,21 @@ export const ALL_PRODUCTS = 'All Products';
 export const priceValue = (price: string) => Number(price.replace(/[^\d.]/g, '')) || 0;
 export const formatPrice = (value: number) => `INR ${value.toLocaleString('en-IN')}`;
 
+// Flat delivery rule, shown in the cart. The server charges the same (server/src/app.js), and its total is the one paid.
+// ponytail: move to the API when shipping is priced per pincode
+export const FREE_DELIVERY_FROM = 999;
+export const DELIVERY_FEE = 49;
+export function cartTotals(lines: { product: { price: string }; qty: number }[]) {
+  const subtotal = lines.reduce((sum, l) => sum + priceValue(l.product.price) * l.qty, 0);
+  const delivery = subtotal >= FREE_DELIVERY_FROM ? 0 : DELIVERY_FEE;
+  return { subtotal, delivery, total: subtotal + delivery };
+}
+
+// What shoppers are told about stock (undefined = not tracked, so nothing to say). Low means "Only 3 left".
+export const LOW_STOCK = 5;
+export const stockLabel = (stock?: number) =>
+  stock === undefined || stock > LOW_STOCK ? null : stock === 0 ? 'Out of stock' : `Only ${stock} left`;
+
 // Tab name → its products, "All Products" first. Object.keys() gives the tabs, groups[tab] the grid.
 export function groupByCategory(products: Product[], categories: Category[]) {
   const groups: Record<string, Product[]> = { [ALL_PRODUCTS]: products };

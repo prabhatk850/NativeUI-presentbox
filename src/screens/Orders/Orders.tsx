@@ -1,48 +1,50 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useQuery } from '@tanstack/react-query';
 import Button from '../../components/atoms/Button/Button';
+import Auth from '../Auth/Auth';
 import { Package, RefreshCcw } from '../../theme/icons';
-import { getOrders } from '../../api';
-import { getProducts } from '../../cms';
-import { formatPrice, priceValue, type Product } from '../../utils';
+import type { Order } from '../../api';
+import { ordersQuery, productsQuery, useUid } from '../../queries';
+import { formatPrice } from '../../utils';
 import { shop } from '../../store';
 import { colors, fonts, radius, shadows, type } from '../../theme';
 
-type Order = Awaited<ReturnType<typeof getOrders>>['data'][number];
+// 'Awaiting payment' never reaches the list (the server leaves unpaid orders out)
+const STATUS_COLORS: Record<Order['status'], string> = { 'Awaiting payment': colors.textMuted, Placed: colors.primary, Shipped: colors.primary, Delivered: colors.success, Cancelled: colors.textMuted };
 
-const STATUS_COLORS: Record<string, string> = { Delivered: colors.success, Shipped: colors.primary, Cancelled: colors.textMuted };
+const formatDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+// order ids are long; their first block is enough to tell orders apart
+const shortId = (id: string) => id.slice(0, 8).toUpperCase();
 
-// "2026-10-14" → "14 Oct 2026", read as a local date so no timezone can shift the day
-const formatDate = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-};
-
+// The signed-in account's orders from the server, newest first. Each line shows the gift as it was ordered.
 function Orders() {
   const navigation = useNavigation();
-  const [orders, setOrders] = useState<Order[] | null>(null);
-  const [products, setProducts] = useState<Product[]>([]);
+  const uid = useUid();
+  const { data: orders } = useQuery(ordersQuery(uid));
+  const { data: catalog } = useQuery(productsQuery);
+  const [authOpen, setAuthOpen] = useState(false);
 
-  useEffect(() => {
-    Promise.all([getOrders(), getProducts()])
-      .then(([o, p]) => {
-        setOrders(o.data);
-        setProducts(p.data);
-      })
-      .catch((error) => console.error('Error fetching orders:', error));
-  }, []);
-
-  // ponytail: orders are demo data; load the signed-in user's orders from the API once checkout exists
-  const lines = (order: Order) =>
-    order.items.flatMap(({ productId, qty }) => {
-      const product = products.find((p) => p.id === productId);
-      return product ? [{ product, qty }] : [];
-    });
+  // adds the gifts as they are sold today (an order keeps only a snapshot); ones no longer sold are skipped
   const buyAgain = (order: Order) => {
-    lines(order).forEach(({ product, qty }) => shop.addToCart(product, qty));
+    order.items.forEach(({ productId, qty }) => {
+      const product = catalog?.data.find((p) => p.id === productId);
+      if (product) shop.addToCart(product, qty);
+    });
     navigation.navigate('Cart');
   };
+
+  const empty = (title: string, text: string, button: React.ReactNode) => (
+    <View style={styles.empty}>
+      <View style={styles.emptyIcon}>
+        <Package size={30} color={colors.primary} />
+      </View>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      <Text style={styles.emptyText}>{text}</Text>
+      {button}
+    </View>
+  );
 
   return (
     <>
@@ -50,56 +52,54 @@ function Orders() {
         Your Orders
       </Text>
 
-      {orders?.length === 0 && (
-        <View style={styles.empty}>
-          <View style={styles.emptyIcon}>
-            <Package size={30} color={colors.primary} />
-          </View>
-          <Text style={styles.emptyTitle}>No orders yet</Text>
-          <Text style={styles.emptyText}>When you place an order it shows up here, with live delivery updates.</Text>
-          <Button label="Browse gifts" color={colors.primary} onPress={() => navigation.navigate('Products')} style={styles.center} />
-        </View>
-      )}
+      {!uid &&
+        empty(
+          'Sign in to see your orders',
+          'Your orders are saved to your account, on every device.',
+          <Button label="Sign in" color={colors.primary} onPress={() => setAuthOpen(true)} style={styles.center} />,
+        )}
+      {orders?.length === 0 &&
+        empty(
+          'No orders yet',
+          'When you place an order it shows up here, with live delivery updates.',
+          <Button label="Browse gifts" color={colors.primary} onPress={() => navigation.navigate('Products')} style={styles.center} />,
+        )}
 
       <View style={styles.list}>
         {orders?.map((order) => {
-          const items = lines(order);
-          const total = items.reduce((sum, l) => sum + priceValue(l.product.price) * l.qty, 0);
           const statusColor = STATUS_COLORS[order.status] ?? colors.text;
           return (
-            <View key={order.id} accessibilityLabel={`Order ${order.id}, ${order.status}`} style={styles.card}>
+            <View key={order.id} accessibilityLabel={`Order ${shortId(order.id)}, ${order.status}`} style={styles.card}>
               <View style={styles.cardHead}>
                 <View style={styles.flex}>
-                  <Text style={styles.orderId}>Order {order.id}</Text>
-                  <Text style={styles.placed}>Placed on {formatDate(order.placedOn)}</Text>
+                  <Text style={styles.orderId}>Order {shortId(order.id)}</Text>
+                  <Text style={styles.placed}>{`Placed on ${formatDate(order.createdAt)} · ${order.payment}`}</Text>
                 </View>
                 <Text style={[styles.status, { color: statusColor, borderColor: statusColor }]}>{order.status}</Text>
               </View>
-              <Text style={[styles.note, { color: statusColor }]}>{order.statusNote}</Text>
+              {!!order.statusNote && <Text style={[styles.note, { color: statusColor }]}>{order.statusNote}</Text>}
 
-              {items.map(({ product, qty }) => (
+              {order.items.map((item) => (
                 <Pressable
-                  key={product.id}
+                  key={item.productId}
                   accessibilityRole="button"
-                  accessibilityLabel={`View ${product.name}`}
-                  onPress={() => navigation.navigate('ProductDetail', { id: product.id })}
+                  accessibilityLabel={`View ${item.name}`}
+                  onPress={() => navigation.navigate('ProductDetail', { id: item.productId })}
                   style={({ pressed }) => [styles.item, pressed && styles.pressed]}
                 >
-                  <Image source={{ uri: product.img }} style={styles.thumb} />
+                  <Image source={{ uri: item.img }} style={styles.thumb} />
                   <View style={styles.flex}>
                     <Text style={styles.itemName} numberOfLines={1}>
-                      {product.name}
+                      {item.name}
                     </Text>
-                    <Text style={styles.itemMeta}>
-                      Qty {qty} · {product.price}
-                    </Text>
+                    <Text style={styles.itemMeta}>{`Qty ${item.qty} · ${formatPrice(item.price)}`}</Text>
                   </View>
                 </Pressable>
               ))}
 
               <View style={styles.cardFoot}>
-                <Text style={styles.total}>Total {formatPrice(total)}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Buy order ${order.id} again`} onPress={() => buyAgain(order)} hitSlop={8} style={styles.again}>
+                <Text style={styles.total}>Total {formatPrice(order.total)}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Buy order ${shortId(order.id)} again`} onPress={() => buyAgain(order)} hitSlop={8} style={styles.again}>
                   <RefreshCcw size={14} color={colors.primary} />
                   <Text style={styles.againText}>Buy again</Text>
                 </Pressable>
@@ -108,6 +108,8 @@ function Orders() {
           );
         })}
       </View>
+
+      <Auth open={authOpen} onClose={() => setAuthOpen(false)} />
     </>
   );
 }

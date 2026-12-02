@@ -6,5 +6,5 @@ const meta: Meta<typeof Profile> = { title: 'Screens/Profile', component: Profil
 export default meta;
 type Story = StoryObj<typeof Profile>;
 
-export const SignedIn: Story = { beforeEach: () => shop.signIn({ name: 'Aanya Sharma', email: 'aanya@example.com' }) };
+export const SignedIn: Story = { beforeEach: () => shop.signIn({ uid: 'story', name: 'Aanya Sharma', email: 'aanya@example.com' }) };
 export const SignedOut: Story = { beforeEach: () => shop.signOut() };

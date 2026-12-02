@@ -4,6 +4,7 @@ export type RootStackParamList = {
   Home: undefined;
   Products: { category?: string; q?: string } | undefined; // q = free-text search
   Cart: undefined;
+  Checkout: undefined; // pay for the cart
   Profile: undefined;
   ProductDetail: { id: number };
   Orders: undefined;
@@ -12,6 +13,7 @@ export type RootStackParamList = {
   Occasions: undefined;
   About: undefined;
   Careers: undefined;
+  Inventory: undefined; // admins only
 };
 
 // Same URLs as the web app: "/" and "/products". Link atoms resolve JSON urls through this.
@@ -24,6 +26,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
       Home: '',
       Products: 'products',
       Cart: 'cart',
+      Checkout: 'checkout',
       Profile: 'profile',
       ProductDetail: { path: 'products/:id', parse: { id: Number } },
       Orders: 'orders',
@@ -32,6 +35,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
       Occasions: 'occasions',
       About: 'about',
       Careers: 'careers',
+      Inventory: 'inventory',
     },
   },
 };

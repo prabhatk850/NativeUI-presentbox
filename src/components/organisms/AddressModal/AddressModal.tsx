@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { MapPin, Plus, Trash } from '../../../theme/icons';
 import Sheet from '../../molecules/Sheet/Sheet';
 import Field from '../../atoms/Field/Field';
 import Tabs from '../../atoms/Tabs/Tabs';
 import Button from '../../atoms/Button/Button';
-import { shop, useShop, type Address, type AddressLabel } from '../../../store';
+import Auth from '../../../screens/Auth/Auth';
+import { addAddress, removeAddress, type Address, type AddressLabel } from '../../../api';
+import { addressesQuery, useAddresses, useDeliveryAddress } from '../../../queries';
+import { shop, useShop } from '../../../store';
 import { colors, fonts, radius, type } from '../../../theme';
 
 const EMPTY_FORM = { label: 'Home' as AddressLabel, name: '', phone: '', pincode: '', line: '', city: '' };
@@ -20,7 +24,7 @@ function validate(f: typeof EMPTY_FORM) {
   return '';
 }
 
-function AddressRow({ address, selected, onSelect }: { address: Address; selected: boolean; onSelect: () => void }) {
+function AddressRow({ address, selected, onSelect, onRemove }: { address: Address; selected: boolean; onSelect: () => void; onRemove: () => void }) {
   return (
     <View style={[styles.card, selected && styles.cardSelected]}>
       <Pressable
@@ -46,7 +50,7 @@ function AddressRow({ address, selected, onSelect }: { address: Address; selecte
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Remove ${address.label} address`}
-        onPress={() => shop.removeAddress(address.id)}
+        onPress={onRemove}
         style={styles.remove}
         hitSlop={8}
       >
@@ -58,10 +62,27 @@ function AddressRow({ address, selected, onSelect }: { address: Address; selecte
 
 // One scrolling sheet: add-address form, then every saved address (tap one to deliver there).
 // "Save address" sits in the sheet footer, so it stays put while the body scrolls.
+// Addresses are saved to the signed-in account on the server, so a signed-out shopper is asked to sign in first.
 function AddressModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { addresses, selectedAddressId } = useShop();
+  const user = useShop((s) => s.user);
+  const { data: addresses = [] } = useAddresses();
+  const selected = useDeliveryAddress();
+  const queryClient = useQueryClient();
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
+  const [authOpen, setAuthOpen] = useState(false);
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: addressesQuery(user?.uid).queryKey });
+  const add = useMutation({
+    mutationFn: addAddress,
+    onSuccess: (saved) => {
+      shop.selectAddress(saved.id); // a new address becomes the delivery address
+      clear();
+      return refresh();
+    },
+    onError: () => setError('We couldn’t save the address. Please try again.'),
+  });
+  const remove = useMutation({ mutationFn: removeAddress, onSettled: refresh });
 
   const set = (key: keyof typeof EMPTY_FORM) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
   const clear = () => {
@@ -76,16 +97,41 @@ function AddressModal({ open, onClose }: { open: boolean; onClose: () => void })
     const f = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim()])) as typeof EMPTY_FORM;
     const problem = validate(f);
     if (problem) return setError(problem);
-    shop.addAddress(f);
-    clear();
+    add.mutate(f);
   };
+
+  if (!user) {
+    return (
+      <>
+        <Sheet
+          open={open}
+          onClose={close}
+          title="Delivery address"
+          footer={<Button label="Sign in" color={colors.primary} onPress={() => setAuthOpen(true)} style={styles.block} pillStyle={styles.blockPill} />}
+        >
+          <Text style={styles.signInText}>Sign in to save delivery addresses to your account, on every device.</Text>
+        </Sheet>
+        <Auth open={authOpen} onClose={() => setAuthOpen(false)} />
+      </>
+    );
+  }
 
   return (
     <Sheet
       open={open}
       onClose={close}
       title="Delivery address"
-      footer={<Button label="Save address" icon={Plus} color={colors.primary} onPress={save} style={styles.block} pillStyle={styles.blockPill} />}
+      footer={
+        <Button
+          label={add.isPending ? 'Saving…' : 'Save address'}
+          icon={Plus}
+          color={colors.primary}
+          onPress={save}
+          disabled={add.isPending}
+          style={styles.block}
+          pillStyle={styles.blockPill}
+        />
+      }
     >
       <View style={styles.form}>
         <Text accessibilityRole="header" style={styles.section}>
@@ -121,11 +167,12 @@ function AddressModal({ open, onClose }: { open: boolean; onClose: () => void })
               <AddressRow
                 key={a.id}
                 address={a}
-                selected={a.id === selectedAddressId}
+                selected={a.id === selected?.id}
                 onSelect={() => {
                   shop.selectAddress(a.id);
                   close();
                 }}
+                onRemove={() => remove.mutate(a.id)}
               />
             ))}
           </View>
@@ -176,6 +223,7 @@ const styles = StyleSheet.create({
   remove: { padding: 14 },
   hint: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   hintText: { ...type.footnote, color: colors.textSubtle },
+  signInText: { ...type.body, color: colors.textMuted },
 });
 
 export default AddressModal;

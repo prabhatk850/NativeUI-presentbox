@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 import MainLayout from '../../components/templates/MainLayout/MainLayout';
 import Sections, { opensFullBleed } from '../../sections';
-import { getPage, type Page as PageContent } from '../../cms';
+import { pageQuery } from '../../queries';
 import { linking, type RootStackParamList } from '../../app/navigation';
 
 // Every screen except the product sheet: the Contentful page whose slug is the route's URL path
@@ -14,13 +15,7 @@ export const slugFor = (routeName: string) => {
 
 function Page({ route }: NativeStackScreenProps<RootStackParamList>) {
   const slug = slugFor(route.name);
-  const [page, setPage] = useState<PageContent | null>(null);
-
-  useEffect(() => {
-    getPage(slug)
-      .then((p) => (p ? setPage(p) : console.warn(`No Contentful page with slug "${slug}"`)))
-      .catch((error) => console.error(`Error fetching page "${slug}":`, error));
-  }, [slug]);
+  const { data: page } = useQuery(pageQuery(slug));
 
   return <MainLayout overlay={!!page && opensFullBleed(page.sections)}>{page && <Sections sections={page.sections} />}</MainLayout>;
 }

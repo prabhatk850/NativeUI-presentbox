@@ -91,7 +91,7 @@ function MenuDrawer({ open, onClose, menu, routeName, onHome, onOpenAuth }: Prop
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const linkTo = useLinkTo();
-  const { user } = useShop();
+  const user = useShop((s) => s.user);
   const reduceMotion = useReduceMotion();
   const panel = useRef(new Animated.Value(0)).current; // spring: backdrop, panel, close button
   const rows = useRef(new Animated.Value(0)).current; // timing: row cascade
