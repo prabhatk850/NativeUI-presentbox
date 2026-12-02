@@ -2,19 +2,19 @@ import React, { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import AddressModal from '../../components/organisms/AddressModal/AddressModal';
+import Auth from '../Auth/Auth';
 import Button from '../../components/atoms/Button/Button';
 import Stepper from '../../components/atoms/Stepper/Stepper';
 import { MapPin, ShoppingCart, Trash } from '../../theme/icons';
-import { cartCount, selectedAddress, shop, useShop, type CartLine } from '../../store';
-import { formatPrice, priceValue } from '../../utils';
+import { useDeliveryAddress, useStock } from '../../queries';
+import { cartCount, shop, useShop, type CartLine } from '../../store';
+import { FREE_DELIVERY_FROM, cartTotals, formatPrice, priceValue } from '../../utils';
 import { breakpoints, colors, fonts, radius, shadows, type } from '../../theme';
 
-// ponytail: flat delivery rule; move to the API when shipping is priced per pincode
-const FREE_DELIVERY_FROM = 999;
-const DELIVERY_FEE = 49;
-
-function Line({ line }: { line: CartLine }) {
+// stock: what's left (undefined = not tracked). More in the cart than that can't be ordered, so say so here.
+function Line({ line, stock }: { line: CartLine; stock?: number }) {
   const { product: p, qty } = line;
+  const short = stock !== undefined && qty > stock;
   return (
     <View style={styles.line}>
       <Image source={{ uri: p.img }} accessibilityLabel={p.name} style={styles.thumb} />
@@ -23,8 +23,9 @@ function Line({ line }: { line: CartLine }) {
           {p.name}
         </Text>
         <Text style={styles.linePrice}>{p.price}</Text>
+        {short && <Text style={styles.short}>{stock ? `Only ${stock} left: lower the quantity` : 'Out of stock: remove it to check out'}</Text>}
         <View style={styles.lineActions}>
-          <Stepper value={qty} onChange={(n) => shop.setQty(p.id, n)} label={p.name} />
+          <Stepper value={qty} onChange={(n) => shop.setQty(p.id, n)} label={p.name} max={stock} />
           <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${p.name}`} onPress={() => shop.setQty(p.id, 0)} style={styles.remove} hitSlop={8}>
             <Trash size={16} color={colors.textMuted} />
           </Pressable>
@@ -36,18 +37,26 @@ function Line({ line }: { line: CartLine }) {
 }
 
 function Cart() {
-  const state = useShop();
+  const user = useShop((s) => s.user);
+  const cart = useShop((s) => s.cart);
+  const address = useDeliveryAddress();
+  const count = useShop(cartCount);
+  const stock = useStock();
   const navigation = useNavigation();
   const wide = useWindowDimensions().width >= breakpoints.tablet;
   const [addressOpen, setAddressOpen] = useState(false);
-  const [notice, setNotice] = useState('');
-  const address = selectedAddress(state);
-  const count = cartCount(state);
+  const [authOpen, setAuthOpen] = useState(false);
 
-  const subtotal = state.cart.reduce((sum, l) => sum + priceValue(l.product.price) * l.qty, 0);
-  const delivery = subtotal >= FREE_DELIVERY_FROM ? 0 : DELIVERY_FEE;
-  // ponytail: no order API yet, so checkout only checks there is somewhere to deliver
-  const checkout = () => (address ? setNotice('Checkout is coming soon. Your cart is saved for now.') : setAddressOpen(true));
+  // The server prices the order itself; these are what it will charge with today's prices.
+  const { subtotal, delivery, total } = cartTotals(cart);
+  const ready = !!user && !!address;
+  // Checkout needs an account, then somewhere to deliver, then a way to pay (Checkout screen).
+  // Signing in keeps the cart (see shop.loadAccount).
+  const checkout = () => {
+    if (!user) return setAuthOpen(true);
+    if (!address) return setAddressOpen(true);
+    navigation.navigate('Checkout');
+  };
 
   return (
     <>
@@ -90,8 +99,8 @@ function Cart() {
                 <Text style={styles.change}>{address ? 'Change' : 'Add address'}</Text>
               </Pressable>
             </View>
-            {state.cart.map((l) => (
-              <Line key={l.product.id} line={l} />
+            {cart.map((l) => (
+              <Line key={l.product.id} line={l} stock={stock[l.product.id]} />
             ))}
           </View>
 
@@ -108,17 +117,12 @@ function Cart() {
             {delivery > 0 && <Text style={styles.hint}>Add {formatPrice(FREE_DELIVERY_FROM - subtotal)} more for free delivery.</Text>}
             <View style={[styles.sumRow, styles.totalRow]}>
               <Text style={styles.totalLabel}>Total</Text>
-              <Text accessibilityLabel={`Total ${formatPrice(subtotal + delivery)}`} style={styles.totalValue}>
-                {formatPrice(subtotal + delivery)}
+              <Text accessibilityLabel={`Total ${formatPrice(total)}`} style={styles.totalValue}>
+                {formatPrice(total)}
               </Text>
             </View>
-            {!!notice && (
-              <Text accessibilityRole="alert" style={styles.notice}>
-                {notice}
-              </Text>
-            )}
             <Button
-              label="Proceed to checkout"
+              label={ready ? 'Continue to pay' : 'Proceed to checkout'}
               color={colors.primary}
               onPress={checkout}
               style={styles.block}
@@ -129,6 +133,7 @@ function Cart() {
       )}
 
       <AddressModal open={addressOpen} onClose={() => setAddressOpen(false)} />
+      <Auth open={authOpen} onClose={() => setAuthOpen(false)} />
     </>
   );
 }
@@ -170,6 +175,7 @@ const styles = StyleSheet.create({
   lineInfo: { flex: 1, gap: 2 },
   lineName: { ...type.headline, color: colors.text },
   linePrice: { ...type.footnote, color: colors.textMuted },
+  short: { ...type.footnote, fontFamily: fonts.semiBold, color: colors.primary },
   lineActions: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10 },
   remove: { padding: 6 },
   lineTotal: { ...type.subhead, fontFamily: fonts.semiBold, color: colors.text },
@@ -185,7 +191,6 @@ const styles = StyleSheet.create({
   totalRow: { paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
   totalLabel: { ...type.headline, color: colors.text },
   totalValue: { ...type.headline, color: colors.text },
-  notice: { padding: 12, borderRadius: 12, backgroundColor: colors.primaryTint, ...type.footnote, fontFamily: fonts.medium, color: colors.primary },
   block: { alignSelf: 'stretch', marginTop: 4 },
   blockPill: { flex: 1, justifyContent: 'center', minHeight: 50, borderRadius: radius.md },
 

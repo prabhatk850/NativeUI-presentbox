@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Image, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -9,13 +9,14 @@ import { ShopActions } from '../../components/organisms/Header/ShopActions';
 import Stepper from '../../components/atoms/Stepper/Stepper';
 import Button from '../../components/atoms/Button/Button';
 import { Check, Heart, MapPin, Share2, ShoppingBag, ShoppingCart, Star, type LucideIcon } from '../../theme/icons';
-import { getProducts } from '../../cms';
-import { selectedAddress, shop, useShop } from '../../store';
+import { useQuery } from '@tanstack/react-query';
+import { productsQuery, useDeliveryAddress, useStock } from '../../queries';
+import { shop, useShop } from '../../store';
+import { stockLabel } from '../../utils';
 import type { RootStackParamList } from '../../app/navigation';
 import { colors, fonts, radius, type } from '../../theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ProductDetail'>;
-type ProductPage = Awaited<ReturnType<typeof getProducts>>;
 
 type ActionProps = { icon: LucideIcon; label: string; a11yLabel?: string; active?: boolean; onPress: () => void };
 
@@ -36,17 +37,13 @@ function Action({ icon: Icon, label, a11yLabel, active, onPress }: ActionProps) 
 
 function Detail({ id }: { id: number }) {
   const navigation = useNavigation();
-  const state = useShop();
-  const [page, setPage] = useState<ProductPage | null>(null);
+  const wishlist = useShop((s) => s.wishlist);
+  const address = useDeliveryAddress();
+  const { data: page } = useQuery(productsQuery);
+  const stockById = useStock();
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
   const [addressOpen, setAddressOpen] = useState(false);
-
-  useEffect(() => {
-    getProducts()
-      .then(setPage)
-      .catch((error) => console.error('Error fetching products:', error));
-  }, []);
 
   const product = page?.data.find((p) => p.id === id);
   const close = () => navigation.goBack();
@@ -75,16 +72,19 @@ function Detail({ id }: { id: number }) {
   const occasions = page.occasions.filter((o) => product.occasionIds.includes(o.id));
   const related = page.data.filter((p) => p.categoryId === product.categoryId && p.id !== product.id);
   const tags = [category, product.gender === 'All' ? 'For everyone' : `For ${product.gender}`, ...occasions.map((o) => o.name)].filter(Boolean) as string[];
-  const wishlisted = state.wishlist.some((w) => w.id === product.id);
-  const address = selectedAddress(state);
+  const wishlisted = wishlist.some((w) => w.id === product.id);
   const share = () => Share.share({ message: `${product.name} (${product.price}) on PresentBox` }).catch(() => {});
+  const stock = stockById[product.id]; // undefined: not tracked
+  const soldOut = stock === 0;
+  const stockNote = stockLabel(stock);
 
   const footer = (
     <View style={styles.footerRow}>
       <Button
-        label={added ? 'Go to cart' : 'Add to cart'}
+        label={soldOut ? 'Out of stock' : added ? 'Go to cart' : 'Add to cart'}
         icon={ShoppingCart}
-        color={colors.primary}
+        color={soldOut ? colors.textSubtle : colors.primary}
+        disabled={soldOut}
         onPress={() => {
           if (added) return goToCart();
           shop.addToCart(product, qty);
@@ -93,16 +93,18 @@ function Detail({ id }: { id: number }) {
         style={styles.flex}
         pillStyle={styles.footerPill}
       />
-      <Button
-        label="Buy now"
-        color={colors.text}
-        onPress={() => {
-          if (!added) shop.addToCart(product, qty);
-          goToCart();
-        }}
-        style={styles.flex}
-        pillStyle={styles.footerPill}
-      />
+      {!soldOut && (
+        <Button
+          label="Buy now"
+          color={colors.text}
+          onPress={() => {
+            if (!added) shop.addToCart(product, qty);
+            goToCart();
+          }}
+          style={styles.flex}
+          pillStyle={styles.footerPill}
+        />
+      )}
     </View>
   );
 
@@ -134,6 +136,7 @@ function Detail({ id }: { id: number }) {
           <Text style={styles.price}>{product.price}</Text>
           <Text style={styles.tax}>incl. of all taxes</Text>
         </View>
+        {!!stockNote && <Text style={styles.stock}>{stockNote}</Text>}
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
@@ -172,7 +175,7 @@ function Detail({ id }: { id: number }) {
 
         <View style={styles.qtyRow}>
           <Text style={styles.qtyLabel}>Quantity</Text>
-          <Stepper value={qty} onChange={setQty} label={product.name} min={1} />
+          <Stepper value={qty} onChange={setQty} label={product.name} min={1} max={stock} />
         </View>
       </View>
 
@@ -190,7 +193,8 @@ function Detail({ id }: { id: number }) {
                   price={p.price}
                   img={p.img}
                   type={p.type}
-                  wishlisted={state.wishlist.some((w) => w.id === p.id)}
+                  wishlisted={wishlist.some((w) => w.id === p.id)}
+                  stock={stockById[p.id]}
                   onToggleWishlist={() => shop.toggleWishlist(p)}
                   onPress={() => navigation.setParams({ id: p.id })}
                 />
@@ -231,6 +235,7 @@ const styles = StyleSheet.create({
   priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 4 },
   price: { ...type.title2, color: colors.text },
   tax: { ...type.footnote, color: colors.textSubtle },
+  stock: { ...type.subhead, fontFamily: fonts.semiBold, color: colors.primary, marginTop: 4 },
 
   chips: { gap: 8, paddingHorizontal: 16, paddingVertical: 14 },
   chip: {

@@ -1,15 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type TextStyle } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQuery } from '@tanstack/react-query';
 import Search from '../../atoms/Search/Search';
 import { ChevronRight, Clock, Gift, LayoutGrid, SearchX, Sparkles, Star, TrendingUp, X, type LucideIcon } from '../../../theme/icons';
-import { getProducts } from '../../../cms';
+import { productsQuery } from '../../../queries';
 import { searchCatalog, searchWords, type Product } from '../../../utils';
 import { shop, useShop } from '../../../store';
 import { breakpoints, colors, fonts, radius, shadows, type } from '../../../theme';
 
-type Catalog = Awaited<ReturnType<typeof getProducts>>;
 const MAX_PRODUCTS = 8;
 const SUGGESTIONS = ['birthday', 'cake', 'lamp', 'roses'];
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -60,19 +60,12 @@ function Section({ title, icon: Icon, action, children }: { title: string; icon?
 // Empty: recent searches, category / occasion shortcuts, trending gifts. Typing: live grouped results.
 function SearchModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigation = useNavigation();
-  const { recentSearches } = useShop();
+  const recentSearches = useShop((s) => s.recentSearches);
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const sheet = width < breakpoints.tablet;
   const [query, setQuery] = useState('');
-  const [catalog, setCatalog] = useState<Catalog | null>(null);
-
-  useEffect(() => {
-    if (!open || catalog) return;
-    getProducts()
-      .then(setCatalog)
-      .catch((error) => console.error('Error fetching products:', error));
-  }, [open, catalog]);
+  const { data: catalog } = useQuery({ ...productsQuery, enabled: open }); // loads on first open, then cached
 
   const words = searchWords(query);
   const results = catalog ? searchCatalog(catalog, query) : null;

@@ -1,6 +1,7 @@
-// Values from .env that may ship inside the app bundle. Only the read-only Contentful delivery token:
-// never add CONTENTFUL_MANAGEMENT_TOKEN, it can rewrite the whole space. Vite does the same in vite.config.mjs.
-const PUBLIC_ENV = ['CONTENTFUL_DELIVERY_TOKEN'];
+// Values from .env that ship inside the app bundle: the read-only Contentful delivery token, the (public)
+// Firebase web config and the API server's URL. Never add CONTENTFUL_MANAGEMENT_TOKEN, it can rewrite the
+// whole space. metro.config.js and vite.config.mjs read this same list.
+const PUBLIC_ENV = ['CONTENTFUL_DELIVERY_TOKEN', 'FIREBASE_API_KEY', 'FIREBASE_AUTH_DOMAIN', 'FIREBASE_PROJECT_ID', 'FIREBASE_APP_ID', 'API_URL'];
 
 // replaces process.env.NAME with its value at build time (Metro has no env support of its own)
 const inlineEnv = ({ types: t }) => ({
@@ -25,3 +26,4 @@ module.exports = (api) => {
     plugins: test ? [] : [inlineEnv],
   };
 };
+module.exports.PUBLIC_ENV = PUBLIC_ENV;

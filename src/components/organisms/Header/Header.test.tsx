@@ -1,10 +1,13 @@
 import React from 'react';
 import { Dimensions, Text } from 'react-native';
-import { act, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { useLinkTo, useNavigation } from '@react-navigation/native';
 import Header from './Header';
+import { addAddress } from '../../../api'; // the in-memory fake (jest.setup.js)
 import { shop } from '../../../store';
 import page from '../../../mocks/productPage.json';
+
+const aanya = { uid: 'u1', name: 'Aanya', email: 'aanya@example.com' };
 
 const setWidth = (width: number) =>
   act(() => {
@@ -30,6 +33,19 @@ describe('Header on wide screens', () => {
     jest.restoreAllMocks();
   });
 
+  it('opens the mega menu while a mouse is over the left pill, and ignores touch', async () => {
+    await render(<Header />);
+    const pill = screen.getByTestId('header-menu');
+    const pointer = (event: string, pointerType: string) => fireEvent(pill, event, { nativeEvent: { pointerType } });
+
+    await pointer('pointerEnter', 'touch'); // a tap opens it through onPress instead
+    expect(screen.queryByRole('tab')).not.toBeOnTheScreen();
+    await pointer('pointerEnter', 'mouse');
+    expect((await screen.findAllByRole('tab')).length).toBeGreaterThan(0);
+    await pointer('pointerLeave', 'mouse');
+    expect(screen.queryByRole('tab')).not.toBeOnTheScreen();
+  });
+
   it('opens the auth modal on Sign in', async () => {
     const onOpenAuth = jest.fn();
     await render(<Header onOpenAuth={onOpenAuth} />);
@@ -45,7 +61,7 @@ describe('Header on wide screens', () => {
   });
 
   it('opens My Profile instead of sign in once signed in', async () => {
-    await act(async () => shop.signIn({ name: 'Aanya', email: 'aanya@example.com' }));
+    await act(async () => shop.signIn(aanya));
     await render(<Header />);
     expect(screen.queryByText('Sign in')).not.toBeOnTheScreen();
     await userEvent.setup().press(screen.getByText('My Profile'));
@@ -116,17 +132,22 @@ describe('Header on phones', () => {
   });
 
   it('shows the delivery address strip and opens the address modal', async () => {
-    const user = userEvent.setup();
     await render(<Header />);
-    await user.press(screen.getByRole('button', { name: 'Add delivery address' }));
+    await userEvent.setup().press(screen.getByRole('button', { name: 'Add delivery address' }));
     expect(await screen.findByRole('header', { name: 'Delivery address' })).toBeOnTheScreen();
+  });
 
-    await act(async () => shop.addAddress({ label: 'Home', name: 'Riya', phone: '9876543210', line: '12 MG Road', city: 'Pune', pincode: '411001' }));
-    expect(screen.getByRole('button', { name: 'Deliver to Riya · Pune 411001. Change address' })).toBeOnTheScreen();
+  it("delivers to the signed-in account's saved address", async () => {
+    await act(async () => {
+      shop.signIn(aanya);
+      await addAddress({ label: 'Home', name: 'Riya', phone: '9876543210', line: '12 MG Road', city: 'Pune', pincode: '411001' });
+    });
+    await render(<Header />);
+    expect(await screen.findByRole('button', { name: 'Deliver to Riya · Pune 411001. Change address' })).toBeOnTheScreen();
   });
 
   it('swaps Sign in for a My Profile row under Home once signed in', async () => {
-    await act(async () => shop.signIn({ name: 'Aanya', email: 'aanya@example.com' }));
+    await act(async () => shop.signIn(aanya));
     const user = userEvent.setup();
     await render(<Header />);
     await user.press(screen.getByRole('button', { name: 'Open menu' }));

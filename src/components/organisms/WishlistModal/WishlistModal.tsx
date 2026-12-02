@@ -1,31 +1,26 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Modal, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useQuery } from '@tanstack/react-query';
 import { Heart } from '../../../theme/icons';
 import ExpandableSheet from '../../molecules/ExpandableSheet/ExpandableSheet';
 import ProductCard from '../../molecules/ProductCard/ProductCard';
 import { CategoryBubbles } from '../ProductHeader/ProductHeader';
 import Button from '../../atoms/Button/Button';
-import { getProducts } from '../../../cms';
-import { ALL_PRODUCTS, groupByCategory, type Category } from '../../../utils';
+import { productsQuery, useStock } from '../../../queries';
+import { ALL_PRODUCTS, groupByCategory } from '../../../utils';
 import { shop, useShop } from '../../../store';
 import { colors, type } from '../../../theme';
 
 // Wishlist in the expandable sheet (card → full screen on scroll): category pills on top, a 2-column grid of
 // saved gifts below. Tap a gift to open it, the heart to drop it, or move it straight to the cart.
 function WishlistModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { wishlist } = useShop();
+  const wishlist = useShop((s) => s.wishlist);
   const navigation = useNavigation();
-  const [categories, setCategories] = useState<Category[]>([]);
+  const categories = useQuery({ ...productsQuery, enabled: open }).data?.categories ?? [];
+  const stock = useStock();
   const [selected, setSelected] = useState(ALL_PRODUCTS);
   const title = `Wishlist${wishlist.length ? ` (${wishlist.length})` : ''}`;
-
-  useEffect(() => {
-    if (!open || categories.length) return;
-    getProducts()
-      .then((res) => setCategories(res.categories))
-      .catch((error) => console.error('Error fetching categories:', error));
-  }, [open, categories.length]);
 
   // only categories that have saved gifts get a pill; if the picked one empties, fall back to All
   const groups = groupByCategory(wishlist, categories);
@@ -73,6 +68,7 @@ function WishlistModal({ open, onClose }: { open: boolean; onClose: () => void }
                       wishlisted
                       onToggleWishlist={() => shop.toggleWishlist(p)}
                       cartVerb="Move"
+                      stock={stock[p.id]}
                       onAddToCart={() => {
                         shop.addToCart(p);
                         shop.toggleWishlist(p);

@@ -7,13 +7,15 @@ import ProductGrid from '../../components/organisms/ProductGrid/ProductGrid';
 import Button from '../../components/atoms/Button/Button';
 import type { ProductLayout } from '../../components/molecules/ProductCard/ProductCard';
 import type { RootStackParamList } from '../../app/navigation';
-import { getProducts } from '../../cms';
+import { useQuery } from '@tanstack/react-query';
+import type { Catalog } from '../../cms';
+import { productsQuery } from '../../queries';
 import { ALL_PRODUCTS, NO_FILTERS, activeFilterCount, filterProducts, groupByCategory, searchCatalog, type Filters, type Product } from '../../utils';
 import { breakpoints, colors, fonts, radius, type } from '../../theme';
 
 // named collections a link can open (footer "Best Sellers"), beside categories and occasions
 const COLLECTIONS: Record<string, (p: Product) => boolean> = { 'Best Sellers': (p) => p.type === 'Hot' };
-type ProductPage = Awaited<ReturnType<typeof getProducts>>;
+const NO_PRODUCTS: Catalog = { categories: [], occasions: [], data: [] }; // stable while loading, for useMemo
 
 // The products page's block (an appSection in Contentful). Reads ?category= and ?q= from the route.
 function Product() {
@@ -25,13 +27,7 @@ function Product() {
   const [selected, setSelected] = useState(dynamicCategory || ALL_PRODUCTS);
   const [layout, setLayout] = useState<ProductLayout>('grid');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [page, setPage] = useState<ProductPage>({ categories: [], occasions: [], data: [] });
-
-  useEffect(() => {
-    getProducts()
-      .then(setPage)
-      .catch((error) => console.error('Error fetching products:', error));
-  }, []);
+  const { data: page = NO_PRODUCTS } = useQuery(productsQuery);
 
   // follow the category (or a new search) whenever we're navigated here again (none = back to All Products)
   useEffect(() => {

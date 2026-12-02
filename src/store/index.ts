@@ -1,103 +1,138 @@
-import { useSyncExternalStore } from 'react';
+import { create } from 'zustand';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import type { Product } from '../utils';
-import addressData from '../mocks/addresses.json';
-import productPage from '../mocks/productPage.json';
 
-// Signed-in user, wishlist, cart and delivery addresses shared by the header, product cards, modals and cart screen.
-// A module-level store read through useSyncExternalStore: no provider to mount, works the same in tests.
-// ponytail: in-memory only, lost on reload; persist `state` (AsyncStorage / API) when accounts exist.
+// Client state (Zustand): signed-in user, wishlist, cart, chosen delivery address and recent searches, shared by
+// the header, product cards, modals and cart screen. Server data (CMS, saved addresses, orders) is TanStack Query,
+// see src/queries.
+//   read a slice:  const user = useShop((s) => s.user);  const count = useShop(cartCount);
+//   change it:     shop.addToCart(p)  (works anywhere: components, services, tests)
+// A selector re-renders its component only when that slice changes; never return a new object/array from one.
+// Every account has its own copy, saved on the device (AsyncStorage: IndexedDB on web) under "shop:<uid>";
+// signed out uses "shop:guest". The auth listener calls shop.loadAccount on each sign-in / sign-out, which swaps
+// the whole copy in. A signed-in account's cart and wishlist also live on the server (src/services/cartSync).
+// ponytail: cart and wishlist keep a snapshot of each product; once CMS prices change often, read the product
+// from productsQuery instead, so a saved cart always shows today's price (orders are always priced by the server).
 
-export type AddressLabel = 'Home' | 'Work' | 'Other';
-export type Address = { id: number; label: AddressLabel; name: string; phone: string; line: string; city: string; pincode: string };
 export type CartLine = { product: Product; qty: number };
-export type User = { name: string; email: string };
-type State = {
+export type User = { uid: string; name: string; email: string };
+export type ShopState = {
   user: User | null;
   wishlist: Product[];
   cart: CartLine[];
-  addresses: Address[];
-  selectedAddressId: number | null;
+  selectedAddressId: string | null; // picked from the account's saved addresses (useDeliveryAddress in src/queries)
   recentSearches: string[];
 };
+type CartAndWishlist = Pick<ShopState, 'cart' | 'wishlist'>;
 
-const EMPTY: State = { user: null, wishlist: [], cart: [], addresses: [], selectedAddressId: null, recentSearches: [] };
-// ponytail: demo data until accounts exist; then load the user's cart, wishlist and addresses from the API after sign-in
-const demoAddresses = addressData.data as Address[];
-const productById = (id: number) => productPage.data.find((p) => p.id === id)!;
-let state: State = {
-  user: null,
-  wishlist: [1, 10, 13, 21, 29].map(productById), // tulips, truffles, night-in hamper, monstera, skincare kit
-  cart: [
-    { product: productById(5), qty: 1 }, // bento cake
-    { product: productById(18), qty: 2 }, // polaroid prints
-    { product: productById(25), qty: 1 }, // sunset lamp
-  ],
-  addresses: demoAddresses,
-  selectedAddressId: demoAddresses[0]?.id ?? null,
-  recentSearches: ['birthday', 'lamp'],
-};
-const listeners = new Set<() => void>();
+const EMPTY: ShopState = { user: null, wishlist: [], cart: [], selectedAddressId: null, recentSearches: [] };
+const accountKey = (uid: string | null) => `shop:${uid ?? 'guest'}`;
 
-const set = (next: Partial<State>) => {
-  state = { ...state, ...next };
-  listeners.forEach((l) => l());
+// Saving is paused until an account's copy is in memory (loadedKey), so a change made mid-switch can never
+// write one account's cart into another account's.
+const device = createAsyncStorage('presentbox');
+let loadedKey: string | null = null;
+let loadedUid: string | null = null;
+let switches = 0;
+const accountStorage: StateStorage = {
+  getItem: (key) => device.getItem(key),
+  setItem: (key, value) => (key === loadedKey ? device.setItem(key, value) : undefined),
+  removeItem: (key) => device.removeItem(key),
 };
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => listeners.delete(l);
-};
-const getState = () => state;
 
-export const useShop = () => useSyncExternalStore(subscribe, getState, getState);
+export const useShop = create<ShopState>()(
+  persist((): ShopState => EMPTY, {
+    name: accountKey(null),
+    storage: createJSONStorage(() => accountStorage),
+    skipHydration: true, // nothing loads until the auth listener says whose copy it is
+    // everything but the user, which Firebase restores on start (services/authService)
+    partialize: ({ wishlist, cart, selectedAddressId, recentSearches }) => ({ wishlist, cart, selectedAddressId, recentSearches }),
+    // a new account starts empty: nothing from the previous account carries over
+    merge: (saved, current) => ({ ...EMPTY, ...(saved as Partial<ShopState>), user: current.user }),
+  }),
+);
+
+const set = useShop.setState; // merges, like React's setState for classes
+const get = useShop.getState;
 
 export const shop = {
-  // ponytail: no auth API yet, so signing in just remembers who you said you are
+  // called by the Firebase auth listener (services/authService); screens sign in / out through that service
   signIn(user: User) {
     set({ user });
   },
-  // the cart, wishlist and addresses stay, like a guest session
   signOut() {
     set({ user: null });
   },
+  // the signed-in account whose copy is in memory; null for the guest or mid-switch (used by services/cartSync)
+  loadedAccount: () => loadedUid,
+  // Swaps in this account's cart, wishlist, delivery address and searches (null = signed out, the guest copy).
+  // fromServer, when given, returns the account's cart and wishlist saved on the server; they win over this
+  // device's copy (offline: the device's copy stays). Signing in from the guest copy then adds the guest's cart
+  // and wishlist to the account (checkout asks a guest to sign in, and their picks must survive that).
+  async loadAccount(uid: string | null, fromServer?: () => Promise<CartAndWishlist>) {
+    const key = accountKey(uid);
+    const guest = uid && loadedKey === accountKey(null) ? get() : null;
+    const token = ++switches;
+    loadedKey = loadedUid = null;
+    useShop.persist.setOptions({ name: key });
+    await useShop.persist.rehydrate();
+    const remote =
+      fromServer &&
+      (await fromServer().catch((e: Error) => {
+        console.warn('Could not load the saved cart, showing this device’s copy:', e.message);
+        return null;
+      }));
+    if (token !== switches) return; // a newer switch started meanwhile: it resumes saving instead
+    if (remote) set(remote);
+    loadedKey = key;
+    loadedUid = uid;
+    if (remote) set({}); // now that saving has resumed: keep the server's copy on the device too
+    if (guest && (guest.cart.length || guest.wishlist.length)) {
+      guest.cart.forEach((l) => shop.addToCart(l.product, l.qty));
+      guest.wishlist.forEach((p) => get().wishlist.some((w) => w.id === p.id) || shop.toggleWishlist(p));
+      device.removeItem(accountKey(null)); // moved, so signing out shows an empty guest cart
+    }
+  },
   toggleWishlist(p: Product) {
-    const has = state.wishlist.some((w) => w.id === p.id);
-    set({ wishlist: has ? state.wishlist.filter((w) => w.id !== p.id) : [...state.wishlist, p] });
+    const { wishlist } = get();
+    const has = wishlist.some((w) => w.id === p.id);
+    set({ wishlist: has ? wishlist.filter((w) => w.id !== p.id) : [...wishlist, p] });
   },
   addToCart(p: Product, qty = 1) {
-    const line = state.cart.find((l) => l.product.id === p.id);
-    set({ cart: line ? state.cart.map((l) => (l === line ? { ...l, qty: l.qty + qty } : l)) : [...state.cart, { product: p, qty }] });
+    const { cart } = get();
+    const line = cart.find((l) => l.product.id === p.id);
+    set({ cart: line ? cart.map((l) => (l === line ? { ...l, qty: l.qty + qty } : l)) : [...cart, { product: p, qty }] });
   },
   // qty 0 removes the line
   setQty(productId: number, qty: number) {
-    set({
-      cart: qty > 0 ? state.cart.map((l) => (l.product.id === productId ? { ...l, qty } : l)) : state.cart.filter((l) => l.product.id !== productId),
-    });
+    const { cart } = get();
+    set({ cart: qty > 0 ? cart.map((l) => (l.product.id === productId ? { ...l, qty } : l)) : cart.filter((l) => l.product.id !== productId) });
   },
-  // a new address becomes the delivery address
-  addAddress(a: Omit<Address, 'id'>) {
-    const id = Math.max(0, ...state.addresses.map((x) => x.id)) + 1;
-    set({ addresses: [...state.addresses, { ...a, id }], selectedAddressId: id });
+  // after an order is placed
+  clearCart() {
+    set({ cart: [] });
   },
-  selectAddress(id: number) {
+  selectAddress(id: string) {
     set({ selectedAddressId: id });
-  },
-  removeAddress(id: number) {
-    const addresses = state.addresses.filter((a) => a.id !== id);
-    set({ addresses, selectedAddressId: state.selectedAddressId === id ? addresses[0]?.id ?? null : state.selectedAddressId });
   },
   // newest first, no duplicates, last 5
   addRecentSearch(query: string) {
     const q = query.trim();
     if (!q) return;
-    set({ recentSearches: [q, ...state.recentSearches.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, 5) });
+    set({ recentSearches: [q, ...get().recentSearches.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, 5) });
   },
   clearRecentSearches() {
     set({ recentSearches: [] });
   },
+  // tests and stories: an empty store with no account loaded, so nothing is saved to the device
   reset() {
+    switches++;
+    loadedKey = loadedUid = null;
+    useShop.persist.setOptions({ name: accountKey(null) });
     set(EMPTY);
   },
 };
 
-export const selectedAddress = (s: State) => s.addresses.find((a) => a.id === s.selectedAddressId);
-export const cartCount = (s: State) => s.cart.reduce((n, l) => n + l.qty, 0);
+// selector: useShop(cartCount)
+export const cartCount = (s: ShopState) => s.cart.reduce((n, l) => n + l.qty, 0);

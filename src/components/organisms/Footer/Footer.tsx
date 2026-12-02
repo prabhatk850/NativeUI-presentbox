@@ -1,25 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import FooterMenuCard, { type MenuItem } from '../../molecules/FooterMenuCard/FooterMenuCard';
+import { useQuery } from '@tanstack/react-query';
+import FooterMenuCard from '../../molecules/FooterMenuCard/FooterMenuCard';
 import Newsletter from '../../molecules/Newsletter/Newsletter';
 import Link from '../../atoms/Link/Link';
-import { getFooter } from '../../../cms';
+import { footerQuery } from '../../../queries';
 import { breakpoints, colors, fonts, gradients } from '../../../theme';
 import { withCategory } from '../../../app/navigation';
 
-type FooterData = { newsletter?: boolean; section?: { id: string; heading: string; item: MenuItem[] }[] };
-
 function Footer() {
-  const [data, setData] = useState<FooterData | null>(null);
+  const { data } = useQuery(footerQuery);
   const { width } = useWindowDimensions();
   const narrow = width < breakpoints.sm;
   const stacked = width < 900;
-
-  useEffect(() => {
-    getFooter()
-      .then(setData)
-      .catch((err) => console.error('Footer load error:', err));
-  }, []);
 
   if (!data) return null;
 

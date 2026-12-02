@@ -5,13 +5,14 @@ import { ChevronDown, Heart, MapPin, Search, ShoppingCart, type LucideIcon } fro
 import AddressModal from '../AddressModal/AddressModal';
 import WishlistModal from '../WishlistModal/WishlistModal';
 import SearchModal from '../SearchModal/SearchModal';
-import { cartCount, selectedAddress, useShop } from '../../../store';
+import { cartCount, useShop } from '../../../store';
+import { useDeliveryAddress } from '../../../queries';
 import { colors, fonts } from '../../../theme';
 
 // "Deliver to …" button; owns the address modal. stacked = two lines (desktop pill), else one line (phone strip).
 export function DeliverTo({ color, stacked = false }: { color: string; stacked?: boolean }) {
   const [open, setOpen] = useState(false);
-  const address = selectedAddress(useShop());
+  const address = useDeliveryAddress();
   const place = address && `${address.name} · ${address.city} ${address.pincode}`;
   const muted = { color, opacity: 0.75 };
 
@@ -80,12 +81,13 @@ export function SearchButton({ color, size = 22 }: { color: string; size?: numbe
 export function ShopActions({ color, size = 22 }: { color: string; size?: number }) {
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const navigation = useNavigation();
-  const state = useShop();
+  const wishlistCount = useShop((s) => s.wishlist.length);
+  const itemCount = useShop(cartCount);
 
   return (
     <>
-      <CountButton icon={Heart} label="Wishlist" count={state.wishlist.length} color={color} size={size} onPress={() => setWishlistOpen(true)} />
-      <CountButton icon={ShoppingCart} label="Cart" count={cartCount(state)} color={color} size={size} onPress={() => navigation.navigate('Cart')} />
+      <CountButton icon={Heart} label="Wishlist" count={wishlistCount} color={color} size={size} onPress={() => setWishlistOpen(true)} />
+      <CountButton icon={ShoppingCart} label="Cart" count={itemCount} color={color} size={size} onPress={() => navigation.navigate('Cart')} />
       <WishlistModal open={wishlistOpen} onClose={() => setWishlistOpen(false)} />
     </>
   );

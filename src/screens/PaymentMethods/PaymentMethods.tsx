@@ -1,31 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
 import { CreditCard, Smartphone, Trash, Wallet, type LucideIcon } from '../../theme/icons';
-import { getPaymentMethods } from '../../api';
+import { paymentMethodsQuery } from '../../queries';
 import { colors, fonts, radius, type } from '../../theme';
-
-type Method = Awaited<ReturnType<typeof getPaymentMethods>>['data'][number];
 
 const ICONS: Record<string, LucideIcon> = { UPI: Smartphone, Card: CreditCard, Wallet };
 
 // Saved payment methods: tap one to make it the default, or remove it.
-// ponytail: demo data held in screen state, so changes reset on leaving; move to the store / API with real payments.
+// ponytail: edits are screen state over the loaded list, so they reset on leaving; send them to the API with real payments.
 function PaymentMethods() {
-  const [methods, setMethods] = useState<Method[]>([]);
-  const [defaultId, setDefaultId] = useState<number | null>(null);
-
-  useEffect(() => {
-    getPaymentMethods()
-      .then((res) => {
-        setMethods(res.data);
-        setDefaultId(res.data.find((m) => m.isDefault)?.id ?? res.data[0]?.id ?? null);
-      })
-      .catch((error) => console.error('Error fetching payment methods:', error));
-  }, []);
+  const { data } = useQuery(paymentMethodsQuery);
+  const [removed, setRemoved] = useState<number[]>([]);
+  const [picked, setDefaultId] = useState<number | null>(null);
+  const methods = (data?.data ?? []).filter((m) => !removed.includes(m.id));
+  const defaultId = picked ?? methods.find((m) => m.isDefault)?.id ?? methods[0]?.id ?? null;
 
   const remove = (id: number) => {
     const rest = methods.filter((m) => m.id !== id);
-    setMethods(rest);
+    setRemoved([...removed, id]);
     if (id === defaultId) setDefaultId(rest[0]?.id ?? null);
   };
 

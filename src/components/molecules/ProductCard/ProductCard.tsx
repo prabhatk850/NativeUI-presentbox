@@ -1,6 +1,7 @@
 import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight, Heart, ShoppingCart, Star } from '../../../theme/icons';
+import { stockLabel } from '../../../utils';
 import { colors, fonts, radius, type } from '../../../theme';
 
 export type ProductLayout = 'list' | 'grid';
@@ -16,6 +17,7 @@ type Props = {
   onToggleWishlist?: () => void; // shows the heart on the image
   onAddToCart?: () => void; // shows the "Add to cart" button
   cartVerb?: 'Add' | 'Move'; // "Move to cart" in the wishlist
+  stock?: number; // left in stock; undefined = not tracked. 0 disables adding to the cart
 };
 
 function Rating({ value }: { value: number }) {
@@ -28,8 +30,10 @@ function Rating({ value }: { value: number }) {
 }
 
 // The whole card is one tap target, as in native store apps (no separate arrow button).
-function ProductCard({ type: badge, rating, name, price, img, layout = 'grid', onPress, wishlisted = false, onToggleWishlist, onAddToCart, cartVerb = 'Add' }: Props) {
+function ProductCard({ type: badge, rating, name, price, img, layout = 'grid', onPress, wishlisted = false, onToggleWishlist, onAddToCart, cartVerb = 'Add', stock }: Props) {
   const list = layout === 'list';
+  const soldOut = stock === 0;
+  const stockNote = stockLabel(stock);
   return (
     <Pressable
       accessibilityRole="button"
@@ -59,12 +63,15 @@ function ProductCard({ type: badge, rating, name, price, img, layout = 'grid', o
         </Text>
         <Text style={styles.price}>{price}</Text>
         <Rating value={rating} />
+        {!!stockNote && <Text style={styles.stock}>{stockNote}</Text>}
         {onAddToCart && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${cartVerb} ${name} to cart`}
+            accessibilityState={{ disabled: soldOut }}
+            disabled={soldOut}
             onPress={onAddToCart}
-            style={({ pressed }) => [styles.add, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.add, soldOut && styles.addDisabled, pressed && styles.pressed]}
           >
             <ShoppingCart size={14} color={colors.white} />
             <Text style={styles.addText}>{cartVerb} to cart</Text>
@@ -120,6 +127,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   addText: { ...type.caption, fontFamily: fonts.semiBold, color: colors.white },
+  addDisabled: { backgroundColor: colors.textSubtle },
+  stock: { ...type.caption, fontFamily: fonts.semiBold, color: colors.primary, marginTop: 2 },
 });
 
 export default ProductCard;

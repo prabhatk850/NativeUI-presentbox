@@ -12,11 +12,12 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 import { X } from '../../theme/icons';
 import Tabs from '../../components/atoms/Tabs/Tabs';
 import Checkbox from '../../components/atoms/Checkbox/Checkbox';
 import Field from '../../components/atoms/Field/Field';
-import { shop } from '../../store';
+import { authErrorMessage, loginUser, loginWithGoogle, registerUser, resetPassword } from '../../services/authService';
 import { breakpoints, colors, fonts, radius, shadows, type } from '../../theme';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -29,6 +30,16 @@ const showTerms = () =>
     ? (globalThis as { alert?: (m: string) => void }).alert?.('Terms & Conditions') // RN-web Alert is a no-op
     : Alert.alert('Terms & Conditions');
 
+// Google's multicolour "G", as its sign-in branding asks
+const GoogleLogo = () => (
+  <Svg width={18} height={18} viewBox="0 0 48 48">
+    <Path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <Path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <Path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <Path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </Svg>
+);
+
 function Auth({ open = false, onClose }: { open?: boolean; onClose?: () => void }) {
   const [isLogin, setIsLogin] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -38,27 +49,48 @@ function Auth({ open = false, onClose }: { open?: boolean; onClose?: () => void 
   const twoCols = width >= 600 && !isLogin;
   const sheet = width < breakpoints.tablet; // phones: slide-up sheet, wider screens: centred card
   const { bottom } = useSafeAreaInsets();
+  const google = Platform.OS === 'web'; // see loginWithGoogle: native needs a Google SDK first
 
   const set = <K extends keyof Form>(key: K) => (value: Form[K]) => setForm((p) => ({ ...p, [key]: value }));
   const fail = (text: string) => setMessage({ type: 'error', text });
 
+  // Runs a Firebase sign-in and closes on success. The user lands in the store through the auth listener
+  // (services/authService), not from here. signIn starts synchronously, so the Google popup isn't blocked.
+  const run = async (signIn: () => Promise<unknown>) => {
+    setLoading(true);
+    setMessage({ type: '', text: '' });
+    try {
+      await signIn();
+      setForm(EMPTY_FORM);
+      onClose?.();
+    } catch (e) {
+      fail(authErrorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // HTML "required" / type="email" don't exist in RN, so validate here
   const submit = () => {
-    if (!EMAIL.test(form.email.trim())) return fail('Please enter a valid email address.');
+    const email = form.email.trim();
+    if (!EMAIL.test(email)) return fail('Please enter a valid email address.');
     if (!form.password) return fail('Please enter your password.');
     if (!isLogin && form.password !== form.confirmPassword) return fail('Passwords do not match.');
     if (!isLogin && !form.agreeTerms) return fail('You must agree to the Terms & Conditions.');
+    return run(() => (isLogin ? loginUser(email, form.password) : registerUser(form.fullName.trim(), email, form.password)));
+  };
 
-    setLoading(true);
+  // the same reply whether or not the email has an account, so the form can't be used to find accounts
+  const forgotPassword = async () => {
+    const email = form.email.trim();
+    if (!EMAIL.test(email)) return fail('Enter your email address above, then tap “Forgot password?”.');
     setMessage({ type: '', text: '' });
-    // ponytail: fake request, replace with the real auth API call
-    setTimeout(() => {
-      const email = form.email.trim();
-      shop.signIn({ name: (!isLogin && form.fullName.trim()) || email.split('@')[0], email });
-      setLoading(false);
-      setForm(EMPTY_FORM);
-      onClose?.();
-    }, 1000);
+    try {
+      await resetPassword(email);
+      setMessage({ type: '', text: `If ${email} has an account, a link to set a new password is on its way. Check your inbox.` });
+    } catch (e) {
+      fail(authErrorMessage(e));
+    }
   };
 
   const emailField = (
@@ -94,6 +126,26 @@ function Auth({ open = false, onClose }: { open?: boolean; onClose?: () => void 
                 {isLogin ? 'Access your personalized well-being journey.' : 'Creating an account is free and gives you full access.'}
               </Text>
             </View>
+
+            {google && (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: loading }}
+                  disabled={loading}
+                  onPress={() => run(loginWithGoogle)}
+                  style={({ pressed }) => [styles.google, (pressed || loading) && styles.submitDim]}
+                >
+                  <GoogleLogo />
+                  <Text style={styles.googleText}>Continue with Google</Text>
+                </Pressable>
+                <View style={styles.or}>
+                  <View style={styles.orLine} />
+                  <Text style={styles.orText}>or</Text>
+                  <View style={styles.orLine} />
+                </View>
+              </>
+            )}
 
             <Tabs
               variant="segmented"
@@ -136,7 +188,12 @@ function Auth({ open = false, onClose }: { open?: boolean; onClose?: () => void 
               </View>
 
               {isLogin ? (
-                <Checkbox label="Remember me" checked={form.rememberMe} onChange={set('rememberMe')} />
+                <View style={styles.loginRow}>
+                  <Checkbox label="Remember me" checked={form.rememberMe} onChange={set('rememberMe')} />
+                  <Text accessibilityRole="link" style={styles.forgot} onPress={forgotPassword}>
+                    Forgot password?
+                  </Text>
+                </View>
               ) : (
                 <Checkbox
                   checked={form.agreeTerms}
@@ -199,6 +256,21 @@ const styles = StyleSheet.create({
   titleCompact: { ...type.title2 },
   intro: { ...type.subhead, color: colors.textMuted, textAlign: 'center' },
   introCompact: {},
+  google: {
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  googleText: { ...type.headline, color: colors.text },
+  or: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 20 },
+  orLine: { flex: 1, height: 1, backgroundColor: colors.border },
+  orText: { ...type.footnote, color: colors.textMuted },
   tabs: { marginBottom: 24 },
   message: {
     flexDirection: 'row',
@@ -215,6 +287,8 @@ const styles = StyleSheet.create({
   rowTwo: { flexDirection: 'row' },
   termsText: { ...type.subhead, color: colors.textMuted },
   termsLink: { color: colors.primary },
+  loginRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  forgot: { ...type.subhead, fontFamily: fonts.medium, color: colors.primary },
   submit: {
     height: 52,
     alignItems: 'center',

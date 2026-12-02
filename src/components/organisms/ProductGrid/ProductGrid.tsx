@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import ProductCard, { type ProductLayout } from '../../molecules/ProductCard/ProductCard';
 import type { Product } from '../../../utils';
 import { shop, useShop } from '../../../store';
+import { useStock } from '../../../queries';
 import { breakpoints, colors } from '../../../theme';
 
 // grid: 2 columns on phones, 3 on tablets, 4 on desktop. list: 1 column (2 from tablet up).
@@ -16,7 +17,8 @@ function columnsFor(layout: ProductLayout, width: number) {
 // Percentage columns + half-gap padding (negative outer margin) = CSS grid gap without measuring.
 function ProductGrid({ products, layout = 'grid' }: { products: Product[]; layout?: ProductLayout }) {
   const { width } = useWindowDimensions();
-  const { wishlist } = useShop();
+  const wishlist = useShop((s) => s.wishlist);
+  const stock = useStock();
   const navigation = useNavigation();
   const columns = columnsFor(layout, width);
   const list = layout === 'list';
@@ -38,6 +40,7 @@ function ProductGrid({ products, layout = 'grid' }: { products: Product[]; layou
               wishlisted={wishlist.some((w) => w.id === p.id)}
               onToggleWishlist={() => shop.toggleWishlist(p)}
               onAddToCart={() => shop.addToCart(p)}
+              stock={stock[p.id]}
             />
           </View>
         </View>
