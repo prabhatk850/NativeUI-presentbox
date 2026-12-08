@@ -1,14 +1,17 @@
+import { Platform } from 'react-native';
 import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   onAuthStateChanged,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   updateProfile,
   type User as FirebaseUser,
 } from 'firebase/auth';
+import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { auth } from '../config/firebase';
 import { pullCart } from './cartSync';
 import { shop } from '../store';
@@ -36,12 +39,27 @@ export const registerUser = async (name: string, email: string, password: string
   }
 };
 
-// Web only: Firebase's React Native build has no popup sign-in.
-// ponytail: native Google sign-in needs @react-native-google-signin/google-signin + the app's SHA-1 in Firebase,
-// then signInWithCredential(auth, GoogleAuthProvider.credential(idToken)).
-export const loginWithGoogle = () => signInWithPopup(auth, new GoogleAuthProvider());
+// Web: Firebase's popup. Android and iOS (Firebase's React Native build has no popup): Google's own sign-in sheet,
+// whose ID token Firebase then accepts. Native needs the client IDs from .env (see .env.example); without them the
+// Auth screen hides the button, since tapping it could only fail (and on iOS, crash without the URL scheme).
+export const canSignInWithGoogle = () =>
+  Platform.OS === 'web' || (!!process.env.GOOGLE_WEB_CLIENT_ID && (Platform.OS !== 'ios' || !!process.env.GOOGLE_IOS_CLIENT_ID));
 
-export const logoutUser = () => signOut(auth);
+export async function loginWithGoogle() {
+  if (Platform.OS === 'web') return signInWithPopup(auth, new GoogleAuthProvider());
+  GoogleSignin.configure({ webClientId: process.env.GOOGLE_WEB_CLIENT_ID, iosClientId: process.env.GOOGLE_IOS_CLIENT_ID || undefined });
+  await GoogleSignin.hasPlayServices(); // Android: offers to update Google Play services if needed
+  const res = await GoogleSignin.signIn();
+  // backed out: nothing to show, as when the web popup is closed
+  if (res.type === 'cancelled') throw Object.assign(new Error('Google sign-in cancelled'), { code: 'auth/popup-closed-by-user' });
+  return signInWithCredential(auth, GoogleAuthProvider.credential(res.data.idToken));
+}
+
+export const logoutUser = async () => {
+  // native: forget the Google account too, so the next Google sign-in asks which account (never configured: no-op)
+  if (Platform.OS !== 'web') await GoogleSignin.signOut().catch(() => {});
+  return signOut(auth);
+};
 
 // Firebase emails a link to set a new password. It also lets an account made with Google add a password, and it
 // never reveals whether the email has an account (no error for unknown emails).

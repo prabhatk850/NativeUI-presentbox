@@ -8,8 +8,8 @@ import { payWithRazorpay } from '../../services/razorpay';
 import { shop } from '../../store';
 import page from '../../mocks/productPage.json';
 
-// Razorpay's checkout window is a web script; each test says how the shopper leaves it
-jest.mock('../../services/razorpay', () => ({ ONLINE_PAYMENTS: true, payWithRazorpay: jest.fn() }));
+// Razorpay's checkout is a native screen / web window; each test says how the shopper leaves it
+jest.mock('../../services/razorpay', () => ({ payWithRazorpay: jest.fn() }));
 beforeEach(() => jest.mocked(payWithRazorpay).mockReset());
 
 const bar = page.data.find((p) => p.name === 'Matcha White Chocolate Bar')!; // INR 449

@@ -1,7 +1,8 @@
 import React from 'react';
 import { Platform } from 'react-native';
 import { render, screen, userEvent } from '@testing-library/react-native';
-import { sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup } from 'firebase/auth';
+import { sendPasswordResetEmail, signInWithCredential, signInWithEmailAndPassword, signInWithPopup } from 'firebase/auth';
+import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import Auth from './Auth';
 
 describe('Auth', () => {
@@ -70,9 +71,45 @@ describe('Auth', () => {
     os.restore();
   });
 
-  it('has no Google button on native until a native Google SDK is added', async () => {
-    await render(<Auth open />);
-    expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeOnTheScreen();
+  describe('Google on Android and iOS', () => {
+    afterEach(() => {
+      delete process.env.GOOGLE_WEB_CLIENT_ID;
+      delete process.env.GOOGLE_IOS_CLIENT_ID;
+    });
+
+    it('is hidden until the client IDs are set: the web one, and on iOS its own too', async () => {
+      const googleButton = () => screen.queryByRole('button', { name: 'Continue with Google' });
+      await render(<Auth open />); // Jest runs as iOS
+      expect(googleButton()).not.toBeOnTheScreen();
+      process.env.GOOGLE_WEB_CLIENT_ID = 'web-id';
+      await render(<Auth open />);
+      expect(googleButton()).not.toBeOnTheScreen();
+      process.env.GOOGLE_IOS_CLIENT_ID = 'ios-id';
+      await render(<Auth open />);
+      expect(googleButton()).toBeOnTheScreen();
+    });
+
+    it('signs in to Firebase with the Google account picked, and says nothing when the user backs out', async () => {
+      const os = jest.replaceProperty(Platform, 'OS', 'android');
+      process.env.GOOGLE_WEB_CLIENT_ID = 'web-id';
+      const onClose = jest.fn();
+      const user = userEvent.setup();
+      await render(<Auth open onClose={onClose} />);
+      const google = screen.getByRole('button', { name: 'Continue with Google' });
+
+      jest.mocked(GoogleSignin.signIn).mockResolvedValueOnce({ type: 'cancelled', data: null });
+      await user.press(google);
+      expect(signInWithCredential).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.queryByText(/went wrong/)).not.toBeOnTheScreen();
+
+      jest.mocked(GoogleSignin.signIn).mockResolvedValueOnce({ type: 'success', data: { idToken: 'google-id-token' } } as never);
+      await user.press(google);
+      expect(GoogleSignin.configure).toHaveBeenCalledWith({ webClientId: 'web-id', iosClientId: undefined });
+      expect(signInWithCredential).toHaveBeenCalledWith(expect.anything(), { idToken: 'google-id-token' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      os.restore();
+    });
   });
 
   it('requires matching passwords and terms on sign up', async () => {

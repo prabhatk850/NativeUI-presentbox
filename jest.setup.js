@@ -2,6 +2,11 @@
 // Native modules that have no JS implementation under Jest.
 jest.mock('react-native-video', () => ({ __esModule: true, default: 'Video', ViewType: { TEXTURE: 0, SURFACE: 1 } }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+// Google's native sign-in sheet and Razorpay's native checkout: tests say how the user leaves them
+jest.mock('@react-native-google-signin/google-signin', () => ({
+  GoogleSignin: { configure: jest.fn(), hasPlayServices: jest.fn(async () => true), signIn: jest.fn(), signOut: jest.fn(async () => null) },
+}));
+jest.mock('react-native-razorpay', () => ({ __esModule: true, default: { open: jest.fn() } }));
 
 // Navigation hooks: components only need navigate / goBack / setParams / route name / linkTo.
 // Tests read the shared mocks back with useNavigation().navigate and useLinkTo().
@@ -34,8 +39,9 @@ jest.mock('firebase/auth', () => ({
   updateProfile: jest.fn(),
   signOut: jest.fn(),
   signInWithPopup: jest.fn(),
+  signInWithCredential: jest.fn(),
   sendPasswordResetEmail: jest.fn(),
-  GoogleAuthProvider: jest.fn(),
+  GoogleAuthProvider: Object.assign(jest.fn(), { credential: jest.fn((idToken) => ({ idToken })) }),
 }));
 
 // the store saves to AsyncStorage: use the package's in-memory mock

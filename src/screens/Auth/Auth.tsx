@@ -17,7 +17,7 @@ import { X } from '../../theme/icons';
 import Tabs from '../../components/atoms/Tabs/Tabs';
 import Checkbox from '../../components/atoms/Checkbox/Checkbox';
 import Field from '../../components/atoms/Field/Field';
-import { authErrorMessage, loginUser, loginWithGoogle, registerUser, resetPassword } from '../../services/authService';
+import { authErrorMessage, canSignInWithGoogle, loginUser, loginWithGoogle, registerUser, resetPassword } from '../../services/authService';
 import { breakpoints, colors, fonts, radius, shadows, type } from '../../theme';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -49,7 +49,7 @@ function Auth({ open = false, onClose }: { open?: boolean; onClose?: () => void 
   const twoCols = width >= 600 && !isLogin;
   const sheet = width < breakpoints.tablet; // phones: slide-up sheet, wider screens: centred card
   const { bottom } = useSafeAreaInsets();
-  const google = Platform.OS === 'web'; // see loginWithGoogle: native needs a Google SDK first
+  const google = canSignInWithGoogle();
 
   const set = <K extends keyof Form>(key: K) => (value: Form[K]) => setForm((p) => ({ ...p, [key]: value }));
   const fail = (text: string) => setMessage({ type: 'error', text });

@@ -1,15 +1,17 @@
 # PresentBox (React Native)
 
-React Native port of the `presentbox-ui` web app. One codebase runs on Android, iOS and web.
+React Native port of the `presentbox-ui` web app. One codebase runs on Android, iOS and web. Content comes from Contentful; accounts, carts, orders and stock come from the PresentBox API in `server/` (Express, MongoDB Atlas, Firebase Auth).
 
 | Command | What it does |
 |---|---|
 | `npm start` | Metro bundler for the native apps |
-| `npm run android` / `npm run ios` | Build and run on a device or emulator (iOS needs a Mac: `cd ios && pod install` first) |
+| `npm run android` / `npm run ios` | Build and run on a device or emulator (iOS needs a Mac: `cd ios && bundle exec pod install` first) |
+| `cd android && .\gradlew.bat :app:assembleRelease` | Release APK to share (see [Android release APK](#android-release-apk)) |
 | `npm run web` / `npm run build:web` | Web via Vite + react-native-web (output in `dist-web/`) |
 | `npm run storybook` | Component stories in the browser |
 | `npm test` / `npm run lint` / `npm run typecheck` | Jest + React Native Testing Library, ESLint, TypeScript |
 | `npm run cms:seed` | Create the Contentful content model and upload the current content (see below) |
+| `cd server && npm run dev` / `npm test` | Run the API locally with auto-restart / run its tests (see [Backend](#backend-server)) |
 
 Where things live:
 
@@ -19,13 +21,31 @@ Where things live:
 | `src/cms` | Contentful: `client.ts` (Delivery API over `fetch`), `index.ts` (getters that map entries to app shapes), `config.json` (space ID, environment, locale) |
 | `src/sections` | Page blocks editors arrange in Contentful, and the registry that maps each Contentful section type to its component |
 | `src/components` | The UI library: `atoms`, `molecules`, `organisms`, `templates`, each with its test and stories. `index.ts` exports them all |
-| `src/screens` | `Page` (renders any route's Contentful page) and the screen blocks it can place (cart, catalog, help, …), each with its test and stories. `ProductDetail` is the sheet every product entry opens in |
-| `src/store` | Cart, wishlist, addresses, recent searches (in memory) |
-| `src/api` | Dummy account API (orders, payment methods) until a commerce backend exists |
-| `src/mocks` | JSON fixtures. The app runs on them when no Contentful token is set; tests, Storybook and `cms:seed` use them too |
+| `src/screens` | `Page` (renders any route's Contentful page) and the screen blocks it can place (cart, catalog, help, …), each with its test and stories. `ProductDetail` is the sheet every product entry opens in; `Checkout` and `Inventory` (admins only) have routes of their own |
+| `src/store` | Client state (Zustand): signed-in user, cart, wishlist, chosen address, recent searches. Saved on the device per account; a signed-in account's cart and wishlist also sync to the server |
+| `src/queries` | Server state (TanStack Query): CMS content and account data (profile, addresses, orders, stock) |
+| `src/api` | The PresentBox API client, one function per endpoint. Jest and Storybook swap it for the in-memory fake in `src/mocks/api.ts` |
+| `src/services` | Firebase sign-in (`authService.ts`), cart sync, Razorpay checkout (`razorpay.ts` for Android/iOS, `razorpay.web.ts` for web) |
+| `src/config` | Firebase app setup |
+| `src/mocks` | JSON fixtures and the fake API. The app runs on them when no Contentful token is set; tests, Storybook and `cms:seed` use them too |
 | `src/theme` | Colors (primary = footer red), fonts, breakpoints in `index.ts`. `icons.ts` lists every icon the app uses; add new icons there so native bundles stay small |
 | `src/utils` | Price, filter and search helpers |
 | `src/assets` | Fonts (linked with `npx react-native-asset`; file names match their PostScript names) and the hero video |
+| `server/` | The PresentBox API: `app.js` (routes), `index.js` (startup: Firebase Admin, MongoDB), `catalog.js` (prices from Contentful), `razorpay.js` |
+
+## Environment (`.env`)
+
+Copy `.env.example` to `.env` (git-ignored). `.env.example` explains where each value comes from.
+
+| Key | What it's for |
+|---|---|
+| `CONTENTFUL_DELIVERY_TOKEN` | Read-only Contentful token. Empty: the app runs on `src/mocks` |
+| `CONTENTFUL_MANAGEMENT_TOKEN` | Only for `npm run cms:seed`. Never bundled, never commit it |
+| `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID` | Firebase web config. Required |
+| `API_URL` | The PresentBox API, e.g. `https://presentbox-drf1.onrender.com` or `http://localhost:4000` |
+| `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_IOS_CLIENT_ID` | Google sign-in in the native apps (see [Google sign-in](#google-sign-in)) |
+
+Everything except the management token is built into the app bundle at build time, so these values are public. After changing one, restart Metro with `npm start -- --reset-cache`, or restart Vite. Android release builds rebuild the bundle when `.env` changes.
 
 ## Contentful
 
@@ -57,6 +77,79 @@ Adding a page block (for example a banner):
 
 The app skips block types it has no component for, so publishing a new block can't break older app versions.
 
+## Backend (`server/`)
+
+The API keeps profiles and roles, addresses, carts, orders, stock and saved payment methods in MongoDB. Account requests carry the user's Firebase ID token, and the server takes the user from that token. Only stock is readable without signing in.
+
+**Run it locally:**
+
+1. Copy `server/.env.example` to `server/.env` and fill it in. Set `MONGODB_URI` to the Atlas connection string.
+2. `cd server && npm install && npm run dev`
+3. In the app's `.env`, set `API_URL=http://localhost:4000`, or whatever `PORT` you set. On an Android emulator or device, also run `adb reverse tcp:4000 tcp:4000`.
+
+**Admins:** everyone signs up as a customer. Make the first admin in mongosh:
+
+```js
+db.users.updateOne({ email: 'you@example.com' }, { $set: { role: 'admin' } })
+```
+
+After that, an admin can promote others with `PATCH /api/users/:uid/role`. Admins see **Inventory** in their profile (`/inventory`), where they set stock.
+
+**MongoDB Atlas IP access list:** this is the project's only IP restriction. Atlas refuses connections from IP addresses that aren't on Security → Network Access → IP Access List. If the server crashes on start with `MongoServerSelectionError … SSL alert number 80`, add the current IP there. While the API is down, the app can't load the profile, so admin-only screens disappear and saving fails.
+
+**Hosting on Render:** the API runs at `https://presentbox-drf1.onrender.com`. Opening it should show `{"service":"PresentBox API","status":"ok"}`.
+
+| Render setting | Value |
+|---|---|
+| Root Directory | `server` |
+| Build Command | `npm ci` |
+| Start Command | `npm start` |
+| Health Check Path | `/` |
+| Environment | Everything in `server/.env` **except** `PORT` (Render sets it) and `DNS_SERVERS` (a Windows-only workaround) |
+
+- **Atlas must allow `0.0.0.0/0`.** Render has no fixed outbound IP on the free plan.
+- **The free plan sleeps after about 15 minutes idle.** The first request after that takes up to a minute.
+- **Web origins need `CORS_ORIGINS`.** A web app that calls the API must have its origin listed there. The native apps don't need it.
+
+## Payments
+
+PresentBox Cash and cash on delivery always work. Online payments (UPI, cards, wallets, Pay Later) go through Razorpay's checkout and appear only when the server has `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Test keys (`rzp_test_…`) take test payments only.
+
+- **Web:** Razorpay's Checkout.js (`src/services/razorpay.web.ts`).
+- **Android and iOS:** `react-native-razorpay` (`src/services/razorpay.ts`). On iOS, `Info.plist` lists the UPI apps Razorpay can open (Google Pay, PhonePe, Paytm).
+- **Webhook:** so that payments the app never reported still count (e.g. a UPI request approved after the checkout closed), add a webhook in the Razorpay Dashboard. URL: `https://<api host>/api/webhooks/razorpay`. Event: `order.paid`. Secret: the value of `RAZORPAY_WEBHOOK_SECRET`.
+
+Card details go to Razorpay only; the server never sees them, and cards are never saved.
+
+## Google sign-in
+
+"Continue with Google" is hidden on a platform until its setup below is done.
+
+- **Web:** Firebase's popup. Enable the Google provider in Firebase → Authentication → Sign-in method.
+- **Android:**
+  1. Add an Android app in Firebase (Project settings → Your apps) with package name `com.myfirstapp`.
+  2. Add the SHA-1 of the key that signs the APK. `cd android && .\gradlew.bat :app:signingReport` prints it.
+  3. Set `GOOGLE_WEB_CLIENT_ID` to the Web client ID from Firebase → Authentication → Sign-in method → Google → Web SDK configuration.
+- **iOS:**
+  1. Add an iOS app in Firebase.
+  2. Set `GOOGLE_IOS_CLIENT_ID` to `CLIENT_ID` from its `GoogleService-Info.plist`.
+  3. Add its `REVERSED_CLIENT_ID` as a URL scheme in `ios/MyFirstApp/Info.plist` (URL types). Without the URL scheme, iOS crashes when Google sign-in starts.
+
+If Android sign-in fails with a developer error, the SHA-1 or the client ID doesn't match the Firebase project.
+
+## Android release APK
+
+```powershell
+cd android
+.\gradlew.bat :app:assembleRelease
+```
+
+The APK lands in `android/app/build/outputs/apk/release/app-release.apk` (all four CPU architectures, about 80 MB).
+
+- **Build `:app:assembleRelease`, not bare `assembleRelease`.** The bare task also builds every library module, and that fails on Gradle 9.
+- **`API_URL` must be `https://`.** Release builds block plain `http://`, and `localhost` on a phone is the phone itself.
+- **It's signed with the debug key** (`android/app/debug.keystore`). That's fine for sharing the APK, but the Play Store needs your own upload key. Register that key's SHA-1 in Firebase as well, or Google sign-in stops working.
+
 ## Docker
 
 The `Dockerfile` builds the web app and serves it with nginx on port 80. `APP_ENV` (`dev`, `qa` or `main`, default `main`) picks the environment:
@@ -66,104 +159,10 @@ docker build --build-arg APP_ENV=qa --secret id=contentful_token,env=CONTENTFUL_
 docker run -p 8080:80 presentbox:qa
 ```
 
+`.env` is kept out of the image. The Firebase config and `API_URL` come from a committed `.env.<APP_ENV>` file (e.g. `.env.qa`). Without one, the image has no sign-in and no backend.
+
 Every push to `dev`, `qa` or `main` runs `.github/workflows/docker.yml`. It builds that branch's image only and pushes it to Docker Hub as `:dev`, `:qa` or `:latest` (main). The comment at the top of the workflow lists the secrets and variables it needs.
 
----
+## Native setup
 
-This project was bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
-
-# Getting Started
-
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
-
-## Step 1: Start Metro
-
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
-
-To start the Metro dev server, run the following command from the root of your React Native project:
-
-```sh
-# Using npm
-npm start
-
-# OR using Yarn
-yarn start
-```
-
-## Step 2: Build and run your app
-
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
-
-### Android
-
-```sh
-# Using npm
-npm run android
-
-# OR using Yarn
-yarn android
-```
-
-### iOS
-
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
-
-```sh
-bundle install
-```
-
-Then, and every time you update your native dependencies, run:
-
-```sh
-bundle exec pod install
-```
-
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
-
-```sh
-# Using npm
-npm run ios
-
-# OR using Yarn
-yarn ios
-```
-
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
-
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
-
-## Step 3: Modify your app
-
-Now that you have successfully run the app, let's make changes!
-
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
-
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
-
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
-
-## Congratulations! :tada:
-
-You've successfully run and modified your React Native App. :partying_face:
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+Complete React Native's [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide first. For iOS, run `bundle install` once to get CocoaPods. Then run `cd ios && bundle exec pod install` after cloning and whenever native dependencies change, such as `@react-native-google-signin/google-signin` or `react-native-razorpay`. If something doesn't build, see React Native's [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
